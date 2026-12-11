@@ -1,0 +1,54 @@
+name: 更新股價資料
+
+on:
+  schedule:
+    # 台灣時間 週一到週五 早上 07:00（美股收盤後，用來預測當天台股）
+    - cron: '0 23 * * 0-4'
+    # 台灣時間 週一到週五 下午 15:30（台股收盤、外資買賣超出來後；順便掃描上漲趨勢）
+    - cron: '30 7 * * 1-5'
+  push:
+    branches: [main]
+    paths: ['我的股票.txt', 'js/lexicon.js']
+  workflow_dispatch:
+    inputs:
+      scan:
+        description: '也重新掃描上漲趨勢（約 5 分鐘）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 更新股價、外資、新聞、PTT
+        run: python scripts/update.py
+      - name: 掃描上漲趨勢
+        if: github.event.schedule == '30 7 * * 1-5' || inputs.scan
+        continue-on-error: true
+        run: python scripts/scan.py
+      - name: 存回 GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then echo "沒有新資料"; exit 0; fi
+          git commit -m "自動更新資料 $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done
+
+  deploy:
+    needs: update
+    uses: ./.github/workflows/pages.yml

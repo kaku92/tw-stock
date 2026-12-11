@@ -1,0 +1,200 @@
+/* 台股分析與預測引擎（純 JavaScript，無需安裝）
+ * 方法：滾動視窗脊迴歸（ridge regression），每天用最近 250 個交易日重新學習一次權重。
+ * 這是統計模型，不是投資建議。 */
+(function (root) {
+  'use strict';
+  var WINDOW = 250, LAMBDA = 2.0, BACKTEST_DAYS = 160;
+
+  function ln(a, b) { return (a / b - 1) * 100; }  // 簡單報酬率（%），跟新聞說的漲跌幅一致
+  function bisectLeft(arr, x) { var lo = 0, hi = arr.length; while (lo < hi) { var m = (lo + hi) >> 1; if (arr[m] < x) lo = m + 1; else hi = m; } return lo; }
+  function series(prices, sym) {
+    var rows = (prices[sym] || []).filter(function (r) { return r[2] != null; });
+    var dates = rows.map(function (r) { return r[0]; }), map = {}, adj = {};
+    // r[3] = 還原股價（已扣掉配息影響），用來算真正的漲跌；沒有就用收盤價
+    rows.forEach(function (r) { map[r[0]] = r[2]; adj[r[0]] = r[3] != null ? r[3] : r[2]; });
+    return { dates: dates, close: map, adj: adj, rows: rows };
+  }
+  function lastBefore(s, date, inclusive) { var i = bisectLeft(s.dates, date); if (inclusive && s.dates[i] === date) return s.dates[i]; return i > 0 ? s.dates[i - 1] : null; }
+
+  // 台灣時間
+  function twNow(iso) { var d = iso ? new Date(iso) : new Date(); return new Date(d.getTime() + 8 * 3600e3); }
+  function twDateStr(d) { return d.toISOString().slice(0, 10); }
+
+  /* ---------- 解線性方程（高斯消去） ---------- */
+  function solve(A, b) {
+    var n = b.length, M = A.map(function (r, i) { return r.slice().concat([b[i]]); });
+    for (var c = 0; c < n; c++) {
+      var p = c; for (var r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      var t = M[c]; M[c] = M[p]; M[p] = t;
+      if (Math.abs(M[c][c]) < 1e-12) continue;
+      for (r = 0; r < n; r++) if (r !== c) { var f = M[r][c] / M[c][c]; for (var k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+    }
+    return M.map(function (r, i) { return Math.abs(r[i]) < 1e-12 ? 0 : r[n] / r[i]; });
+  }
+  /* 脊迴歸：X 每列是特徵，y 為目標。特徵先標準化，回傳原始尺度係數 */
+  function ridge(X, y, lambda) {
+    var n = X.length, k = X[0].length, mu = [], sd = [], i, j, l;
+    for (j = 0; j < k; j++) { var s = 0; for (i = 0; i < n; i++) s += X[i][j]; mu[j] = s / n; var v = 0; for (i = 0; i < n; i++) v += Math.pow(X[i][j] - mu[j], 2); sd[j] = Math.sqrt(v / n) || 1; }
+    var ym = y.reduce(function (a, b) { return a + b; }, 0) / n;
+    var A = [], b = [];
+    for (j = 0; j < k; j++) { A[j] = []; for (l = 0; l < k; l++) { var s2 = 0; for (i = 0; i < n; i++) s2 += ((X[i][j] - mu[j]) / sd[j]) * ((X[i][l] - mu[l]) / sd[l]); A[j][l] = s2 + (j === l ? lambda : 0); } var s3 = 0; for (i = 0; i < n; i++) s3 += ((X[i][j] - mu[j]) / sd[j]) * (y[i] - ym); b[j] = s3; }
+    var bz = solve(A, b), coef = bz.map(function (c, j) { return c / sd[j]; });
+    var icpt = ym - coef.reduce(function (a, c, j) { return a + c * mu[j]; }, 0);
+    var resid = X.map(function (x, i) { return y[i] - predictRow(coef, icpt, x); });
+    return { coef: coef, icpt: icpt, resid: resid, mu: mu, sd: sd };
+  }
+  function predictRow(coef, icpt, x) { var s = icpt; for (var j = 0; j < coef.length; j++) s += coef[j] * x[j]; return s; }
+  function ewmaStd(res, lam) { lam = lam || 0.94; var v = null; res.forEach(function (e) { v = v == null ? e * e : lam * v + (1 - lam) * e * e; }); var base = Math.sqrt(res.reduce(function (a, e) { return a + e * e; }, 0) / res.length); return Math.max(Math.sqrt(v || 0), base * 0.6); }
+  function normCdf(z) { var t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2); var p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return z > 0 ? 1 - p : p; }
+
+  /* ---------- 建立每日特徵表 ---------- */
+  function build(data, targetSym) {
+    var P = data.prices, tgt = series(P, targetSym);
+    var sox = series(P, '^SOX'), ndx = series(P, '^IXIC'), vix = series(P, '^VIX'), tnx = series(P, '^TNX'), fx = series(P, 'TWD=X');
+    var flows = data.flows || {};
+    var upd = twNow(data.updated), updDate = twDateStr(upd), updHM = upd.getUTCHours() * 100 + upd.getUTCMinutes();
+    var dates = tgt.dates.slice(), intraday = null;
+    // 若資料是在台股收盤前抓的，最後一根是盤中價，不能拿來學習
+    if (dates.length && dates[dates.length - 1] === updDate && updHM < 1335) {
+      var ld = dates.pop(); intraday = { date: ld, price: tgt.close[ld], open: tgt.rows[tgt.rows.length - 1][1] };
+    }
+    // 美股某交易日在台灣時間隔天約 05:00（冬令）/04:00（夏令）收盤；保守用 UTC 21:00 判斷是否已收盤
+    var updUTC = new Date(data.updated);
+    function usComplete(d) { var close = new Date(d + 'T21:05:00Z'); return updUTC >= close; }
+    function usWindow(s, prevTw, tw) { // 介於兩個台股交易日之間收盤的美股報酬
+      var a = lastBefore(s, prevTw), b = lastBefore(s, tw);
+      if (!a || !b) return null; if (a === b) return 0; return ln(s.close[b], s.close[a]);
+    }
+    function lvlChg(s, prevTw, tw) { var a = lastBefore(s, prevTw), b = lastBefore(s, tw); if (!a || !b) return null; return s.close[b] - s.close[a]; }
+    function fxChg(prevTw, tw) { var a = lastBefore(fx, prevTw, true), b = lastBefore(fx, tw, true); if (!a || !b || a === b) return a && b ? 0 : null; return ln(fx.close[b], fx.close[a]); }
+    var rows = [];
+    for (var i = 1; i < dates.length; i++) {
+      var t = dates[i], p = dates[i - 1];
+      var r = ln(tgt.adj[t], tgt.adj[p]);
+      var f = flows[t.replace(/-/g, '')];
+      rows.push({ date: t, prev: p, close: tgt.close[t], prevClose: tgt.close[p], ret: r, exDiv: Math.abs((tgt.close[t] / tgt.close[p] - 1) * 100 - r) > 0.3,
+        sox: usWindow(sox, p, t), ndx: usWindow(ndx, p, t), vix: lvlChg(vix, p, t), tnx: lvlChg(tnx, p, t) == null ? null : lvlChg(tnx, p, t) * 100,
+        fx: fxChg(p, t), flow: f ? f[0] : null, trust: f ? f[1] : null });
+    }
+    // 落後特徵（預測用：前一天已知的資訊）
+    for (i = 0; i < rows.length; i++) {
+      rows[i].lagRet = i > 0 ? rows[i - 1].ret : 0;
+      rows[i].lagFlow = i > 0 ? rows[i - 1].flow : null;
+      var m = 0; for (var k = 1; k <= 5; k++) m += i - k >= 0 ? rows[i - k].ret : 0; rows[i].mom5 = m;
+    }
+    // 新聞／PTT 情緒：把每則的發布時間對應到「它能影響的那個交易日」（開盤前看得到的才算）
+    var senti = mapSentiment(data.sentiment, tgt.dates);
+    rows.forEach(function (r) { var x = senti[r.date]; r.news = x && x.news ? x.news.score : null; r.ptt = x && x.ptt ? x.ptt.score : null; r.senti = x || null; });
+    // 下一個要預測的交易日：最後一個完整台股交易日之後
+    var lastTw = dates[dates.length - 1];
+    var usAfter = sox.dates.filter(function (d) { return d >= lastTw && usComplete(d); });
+    var usPending = !sox.dates.some(function (d) { return d >= lastTw; }) || sox.dates.filter(function (d) { return d >= lastTw; }).some(function (d) { return !usComplete(d); });
+    var lastUs = usAfter.length ? usAfter[usAfter.length - 1] : null;
+    function usRet(s) { var a = lastBefore(s, lastTw); if (!a || !lastUs) return 0; var b = s.dates.indexOf(lastUs) >= 0 ? lastUs : lastBefore(s, lastUs, true); return ln(s.close[b], s.close[a]); }
+    function usLvl(s) { var a = lastBefore(s, lastTw); if (!a || !lastUs) return 0; var b = s.close[lastUs] != null ? lastUs : lastBefore(s, lastUs, true); return s.close[b] - s.close[a]; }
+    var lastRow = rows[rows.length - 1];
+    var next = {
+      base: tgt.close[lastTw], baseDate: lastTw, targetDate: intraday ? intraday.date : nextBizDay(lastTw),
+      hasUS: !!lastUs, usDate: lastUs, usPending: !lastUs,
+      x: { sox: usRet(sox), ndx: usRet(ndx), vix: usLvl(vix), tnx: usLvl(tnx) * 100, lagRet: lastRow.ret, lagFlow: lastRow.flow, mom5: (function () { var s = 0; for (var k = 0; k < 5; k++) s += rows[rows.length - 1 - k].ret; return s; })() },
+      intraday: intraday
+    };
+    var sx = senti[next.targetDate]; next.x.news = sx && sx.news ? sx.news.score : null; next.x.ptt = sx && sx.ptt ? sx.ptt.score : null; next.senti = sx || null;
+    return { rows: rows, next: next, sym: targetSym };
+  }
+  function sentScore(o) { return (o.bull - o.bear) / (o.bull + o.bear + 3); }
+  function mapSentiment(S, twDates) {
+    var out = {}; if (!S) return out;
+    var cal = twDates.slice(), last = cal[cal.length - 1];
+    for (var k = 0; k < 15; k++) { last = nextBizDay(last); cal.push(last); }
+    function nextTrading(d, inclusive) { var i = bisectLeft(cal, d); if (inclusive && cal[i] === d) return d; if (cal[i] === d) i++; return cal[i] || null; }
+    function add(t, kind, o) { if (!t) return; var e = out[t] || (out[t] = {}); var a = e[kind] || (e[kind] = { n: 0, bull: 0, bear: 0, top: [] }); a.n += o.n; a.bull += o.bull; a.bear += o.bear; a.top = a.top.concat(o.top || []); }
+    Object.keys(S.news || {}).forEach(function (key) { var d = key.slice(0, 10), part = key.slice(10); add(nextTrading(d, part === 'a'), 'news', S.news[key]); });
+    // PTT 只有日期沒有時間：保守起見，算到「隔一個交易日」
+    Object.keys(S.ptt || {}).forEach(function (d) { add(nextTrading(d, false), 'ptt', S.ptt[d]); });
+    Object.keys(out).forEach(function (t) { ['news', 'ptt'].forEach(function (k) { var a = out[t][k]; if (a) { a.score = sentScore(a); a.top.sort(function (x, y) { return Math.abs(y[1]) - Math.abs(x[1]);}); } }); });
+    return out;
+  }
+  function nextBizDay(d) { var x = new Date(d + 'T00:00:00Z'); do { x = new Date(x.getTime() + 864e5); } while (x.getUTCDay() === 0 || x.getUTCDay() === 6); return x.toISOString().slice(0, 10); }
+
+  /* ---------- 預測模型 ---------- */
+  var FEATS_B = ['sox', 'ndx', 'vix', 'tnx', 'lagRet', 'lagFlow', 'mom5', 'news', 'ptt'];   // 美股已收盤
+  var FEATS_A = ['lagRet', 'lagFlow', 'mom5', 'news', 'ptt'];                               // 美股尚未收盤
+  var NAMES = { sox: '昨晚費城半導體', ndx: '昨晚那斯達克', vix: 'VIX 恐慌指數變化', tnx: '美國10年債殖利率變化', lagRet: '前一天台股漲跌', lagFlow: '前一天外資買賣超', mom5: '近5日累積漲跌', news: '新聞情緒（開盤前）', ptt: 'PTT 股票板情緒', fx: '新台幣匯率變化', flow: '當天外資買賣超' };
+  function usable(row, feats) { return feats.every(function (f) { return row[f] != null && isFinite(row[f]); }); }
+  function fit(rows, feats, end) {
+    var X = [], y = [];
+    for (var i = Math.max(0, end - WINDOW * 2); i < end; i++) if (usable(rows[i], feats)) { X.push(feats.map(function (f) { return rows[i][f]; })); y.push(rows[i].ret); }
+    if (X.length > WINDOW) { X = X.slice(-WINDOW); y = y.slice(-WINDOW); }
+    if (X.length < 60) return null;
+    var m = ridge(X, y, LAMBDA); m.feats = feats; m.n = X.length; m.sigma = ewmaStd(m.resid); return m;
+  }
+  var USE_SENTI = true;
+  function chooseFeats(rows, end, wantUS, noSenti) {
+    var base = wantUS ? FEATS_B : FEATS_A;
+    ['lagFlow', 'news', 'ptt'].forEach(function (f) {
+      var cnt = 0; for (var i = Math.max(0, end - WINDOW); i < end; i++) if (rows[i][f] != null) cnt++;
+      if (cnt < 120 || ((noSenti || !USE_SENTI) && (f === 'news' || f === 'ptt'))) base = base.filter(function (g) { return g !== f; });
+    });
+    return base;
+  }
+  function forecast(model, noSenti) {
+    var rows = model.rows, nx = model.next, feats = chooseFeats(rows, rows.length, nx.hasUS, noSenti);
+    var m = rows.length ? fit(rows, feats, rows.length) : null;
+    if (!m) return null; // 資料太少（少於約 60 個交易日）
+    var x = feats.map(function (f) { var v = nx.x[f]; return v == null ? m.mu[feats.indexOf(f)] : v; });
+    var sentiOn = feats.indexOf('news') >= 0 || feats.indexOf('ptt') >= 0;
+    var mu = predictRow(m.coef, m.icpt, x), sig = m.sigma;
+    var contrib = feats.map(function (f, j) { return { key: f, name: NAMES[f], value: nx.x[f], effect: m.coef[j] * (x[j] - m.mu[j]) }; });
+    contrib.sort(function (a, b) { return Math.abs(b.effect) - Math.abs(a.effect); });
+    var pct = mu, z80 = 1.2816;
+    return { base: nx.base, baseDate: nx.baseDate, targetDate: nx.targetDate, retPct: pct, sigma: sig,
+      price: nx.base * (1 + (pct) / 100), low: nx.base * (1 + (pct - z80 * sig) / 100), high: nx.base * (1 + (pct + z80 * sig) / 100),
+      pUp: 1 - normCdf(-pct / sig), contrib: contrib, model: nx.hasUS ? 'B' : 'A', usDate: nx.usDate, intraday: nx.intraday, n: m.n, coef: m.coef, feats: feats, senti: nx.senti, sentiOn: sentiOn };
+  }
+
+  /* ---------- 回測：每天只用「當時」已知的資料預測隔天，看準不準 ---------- */
+  function backtest(model, days, noSenti) {
+    var rows = model.rows, out = [], start = Math.max(80, rows.length - (days || BACKTEST_DAYS));
+    for (var i = start; i < rows.length; i++) {
+      var feats = chooseFeats(rows, i, true, noSenti), m = fit(rows, feats, i);
+      if (!m || !usable(rows[i], feats)) continue;
+      var x = feats.map(function (f) { return rows[i][f]; }), mu = predictRow(m.coef, m.icpt, x), sig = m.sigma;
+      var r = rows[i], pb = r.close / (1 + r.ret / 100); // 除息日用「扣掉配息後」的前一日價格
+      out.push({ date: r.date, prevClose: r.prevClose, actual: r.close, actRet: r.ret, predRet: mu, sigma: sig,
+        pred: pb * (1 + (mu) / 100), low: pb * (1 + (mu - 1.2816 * sig) / 100), high: pb * (1 + (mu + 1.2816 * sig) / 100), exDiv: r.exDiv,
+        hit: Math.sign(mu) === Math.sign(r.ret), inBand: Math.abs(r.ret - mu) <= 1.2816 * sig, soxBeta: m.coef[feats.indexOf('sox')], flowBeta: feats.indexOf('lagFlow') >= 0 ? m.coef[feats.indexOf('lagFlow')] : null });
+    }
+    function stats(a) {
+      if (!a.length) return null;
+      var mae = a.reduce(function (s, o) { return s + Math.abs(o.actual - o.pred); }, 0) / a.length;
+      var naive = a.reduce(function (s, o) { return s + Math.abs(o.actual - o.prevClose); }, 0) / a.length;
+      return { n: a.length, hit: a.filter(function (o) { return o.hit; }).length / a.length, band: a.filter(function (o) { return o.inBand; }).length / a.length, mae: mae, naiveMae: naive, maePct: a.reduce(function (s, o) { return s + Math.abs(o.actRet - o.predRet); }, 0) / a.length };
+    }
+    return { list: out, all: stats(out), last20: stats(out.slice(-20)), last60: stats(out.slice(-60)) };
+  }
+
+  /* ---------- 漲跌歸因：把每天的漲跌拆成各因素的貢獻 ---------- */
+  var ATTR = ['sox', 'vix', 'tnx', 'fx', 'flow'];
+  var ATTR_NAMES = { sox: '美股半導體（費半）', vix: '市場恐慌（VIX）', tnx: '美債利率', fx: '新台幣匯率', flow: '外資買賣超', other: '其他（台灣消息、情緒、個股）' };
+  function attribution(model) {
+    var rows = model.rows.filter(function (r) { return usable(r, ATTR); });
+    if (rows.length < 60) return null;
+    var X = rows.map(function (r) { return ATTR.map(function (f) { return r[f]; }); }), y = rows.map(function (r) { return r.ret; });
+    var m = ridge(X, y, 1.0);
+    var yMean = y.reduce(function (a, b) { return a + b; }, 0) / y.length, sst = y.reduce(function (a, v) { return a + Math.pow(v - yMean, 2); }, 0);
+    var sse = m.resid.reduce(function (a, v) { return a + v * v; }, 0);
+    var days = rows.map(function (r, i) {
+      var parts = {}; ATTR.forEach(function (f, j) { parts[f] = m.coef[j] * (r[f] - m.mu[j]); });
+      parts.other = r.ret - ATTR.reduce(function (a, f) { return a + parts[f]; }, 0);
+      return { date: r.date, ret: r.ret, close: r.close, pts: r.close - r.prevClose, raw: r, parts: parts };
+    });
+    // 單一因素相關性（給新手看的直覺）
+    function corr(a, b) { var n = a.length, ma = a.reduce(function (s, v) { return s + v; }, 0) / n, mb = b.reduce(function (s, v) { return s + v; }, 0) / n, c = 0, va = 0, vb = 0; for (var i = 0; i < n; i++) { c += (a[i] - ma) * (b[i] - mb); va += Math.pow(a[i] - ma, 2); vb += Math.pow(b[i] - mb, 2); } return c / Math.sqrt(va * vb); }
+    var single = ATTR.map(function (f) { var xs = rows.map(function (r) { return r[f]; }); var c = corr(xs, y); var sx = Math.sqrt(xs.reduce(function (s, v) { var mm = xs.reduce(function (a, b) { return a + b; }, 0) / xs.length; return s + Math.pow(v - mm, 2); }, 0) / xs.length); var sy = Math.sqrt(sst / y.length); return { key: f, name: ATTR_NAMES[f], corr: c, slope: c * sy / sx }; });
+    return { days: days, coef: m.coef, r2: 1 - sse / sst, names: ATTR_NAMES, keys: ATTR, single: single, n: rows.length, from: rows[0].date, to: rows[rows.length - 1].date };
+  }
+
+  root.TWEngine = { mapSentiment: mapSentiment, build: build, forecast: forecast, backtest: backtest, attribution: attribution, NAMES: NAMES, ATTR_NAMES: ATTR_NAMES, twNow: twNow };
+  if (typeof module !== 'undefined') module.exports = root.TWEngine;
+})(typeof window !== 'undefined' ? window : globalThis);
