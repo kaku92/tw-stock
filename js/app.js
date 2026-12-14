@@ -36,13 +36,15 @@
     var use = mode !== true;
     SENTI[s[0]] = { use: use, mode: mode, withS: a, noS: b, chat: c };
     bts[s[0]] = best;
-    fcs[s[0]] = E.forecast(m, mode);
+    fcs[s[0]] = E.forecast(m, mode, best);
     return true;
   });
 
   /* ---------- 今日預測 ---------- */
   var f0 = fcs['^TWII'];
-  var note = f0.model === 'B'
+  var note = f0.model === 'C'
+    ? '台股已經開盤：預測改用<b>今天的開盤價</b>加上模型對「開盤到收盤」這段的估計，比開盤前的預測準（回測平均誤差小約 13～30%）。'
+    : f0.model === 'B'
     ? '已用到美股 ' + md(f0.usDate) + ' 收盤資料（費半、那斯達克、VIX、美債），預測 <b>' + md(f0.targetDate) + '</b> 的台股收盤。'
     : '美股還沒收盤，這是只靠台股自己資料的「初步預測」，範圍較寬。<b>建議明天早上 6 點後再更新一次</b>，會用到昨晚美股、準很多。';
   if (f0.intraday) note += ' 資料抓取時台股還在盤中，最新價只當參考，不拿來學習。';
@@ -51,7 +53,8 @@
   function tip(t) { return '<button class="tip" data-tip="' + t.replace(/"/g, '&quot;') + '" aria-label="說明">?</button>'; }
   var TIP_RANGE = '<b>80% 可能範圍</b>：模型認為收盤價大約<b>十次有八次</b>會落在這個範圍裡。遇到大新聞的日子常常會跑出去。';
   var TIP_PUP = '<b>上漲機率</b>：模型估計收盤會比前一個交易日高的機率。50% 就是完全沒把握，像擲硬幣。<small>模型過去的實際命中率請看「預測準不準」，通常比這個數字低。</small>';
-  var TIP_MODEL = '<b>含美股</b>：已經用到昨晚美股收盤（費半、那斯達克等），比較準。<br><b>初步</b>：美股還沒收盤，只靠台股自己的資料，範圍比較寬。';
+  var TIP_MODEL = '<b>含美股</b>：已經用到昨晚美股收盤（費半、那斯達克等），比較準。<br><b>初步</b>：美股還沒收盤，只靠台股自己的資料，範圍比較寬。<br><b>開盤後更新</b>：台股開盤後，用今天的開盤價重新估收盤，最準。';
+  var MODEL_LBL = { A: '初步', B: '含美股', C: '開盤後更新' };
   var WDS = '日一二三四五六';
   function mdw(d) { return md(d) + '（' + WDS[new Date(d + 'T00:00:00Z').getUTCDay()] + '）'; }
   var TAG_REAL = '<span class="tg real">✔ 實際・已收盤</span>', TAG_LIVE = '<span class="tg live">⏳ 盤中・還沒收盤</span>', TAG_PRED = '<span class="tg pred">🔮 預測</span>';
@@ -76,7 +79,8 @@
     var pos = function (x) { return Math.max(0, Math.min(100, (x - min) / (max - min) * 100)); };
     var intra = fc.intraday ? '<u style="left:' + pos(fc.intraday.price) + '%" title="盤中價"></u>' : '';
     return '<div class="fc"><div class="name">' + s[1] + '</div>' +
-      '<div class="muted" style="font-size:13px;margin:4px 0 8px">模型：' + (fc.model === 'B' ? '含美股' : '初步') + tip(TIP_MODEL) + '</div>' + pairOf(s) + (checkOf(s[0]) || '') +
+      '<div class="muted" style="font-size:13px;margin:4px 0 8px">模型：' + MODEL_LBL[fc.model] + tip(TIP_MODEL) + '</div>' + pairOf(s) + (checkOf(s[0]) || '') +
+      (fc.noSkill ? '<div class="muted" style="font-size:13px">⚠️ 回測顯示模型對這檔猜不贏「不漲不跌」（它跟美股的關係不明顯），所以預測先當 0%，只看範圍就好。</div>' : '') +
       '<div style="margin-top:6px">80% 可能範圍' + tip(TIP_RANGE) + '：<b>' + f(lo, q) + ' ～ ' + f(hi, q) + '</b></div>' +
       '<div class="bar"><i style="left:' + pos(lo) + '%;width:' + (pos(hi) - pos(lo)) + '%"></i><b style="left:' + pos(fc.price) + '%"></b>' + intra + '</div>' +
       '<div class="muted" style="font-size:12px">藍色＝預測可能範圍，深色線＝預測價' + (fc.intraday ? '，橘色線＝現在盤中價' : '') + '</div>' +
@@ -97,13 +101,13 @@
     $('status').innerHTML = st;
     $('homeRows').innerHTML = SYMS.map(function (s) {
       return '<div class="row"><div class="nm">' + s[1].replace(/ (\w+)$/, '<small>$1</small>') + '</div>' + pairOf(s, true) + (checkOf(s[0]) || '') + '</div>';
-    }).join('') + (f0.model === 'B' ? '' : '<p class="fresh old">美股還沒收盤，這是「初步預測」，明天早上 6 點後會比較準。</p>');
+    }).join('') + (f0.model !== 'A' ? '' : '<p class="fresh old">美股還沒收盤，這是「初步預測」，明天早上 6 點後會比較準。</p>');
   })();
   $('fccWrap').innerHTML = SYMS.map(function (s, i) { return '<div id="fcc' + i + '"></div>'; }).join('');
   if (SHORT.length) $('fcnote').insertAdjacentHTML('beforeend', '<br>以下股票資料太少（上市不到約 3 個月），暫時無法預測：' + SHORT.join('、'));
   SYMS.forEach(function (s, i) {
     var fc = fcs[s[0]], mx = Math.max.apply(null, fc.contrib.map(function (c) { return Math.abs(c.effect); }).concat([0.5]));
-    var unit = { sox: '%', ndx: '%', vix: ' 點', tnx: ' bp', lagRet: '%', lagFlow: ' 億', mom5: '%', news: '', ptt: '' };
+    var unit = { gap: '%', sox: '%', ndx: '%', vix: ' 點', tnx: ' bp', lagRet: '%', lagFlow: ' 億', mom5: '%', news: '', ptt: '', chat: '' };
     $('fcc' + i).innerHTML = '<b>' + s[1] + '</b><div class="contrib">' + fc.contrib.map(function (c) {
       var w = Math.abs(c.effect) / mx * 50, left = c.effect >= 0 ? 50 : 50 - w;
       var val = c.value == null ? '（無資料）' : (c.key === 'lagFlow' ? f(c.value, 0) : c.value.toFixed(2)) + unit[c.key];
@@ -126,7 +130,7 @@
       var m = models[l.sym], r = m && m.rows.filter(function (x) { return x.date === l.target; })[0], act = r ? r.close : null;
       var q = DPS[l.sym] || 0, dirOk = act != null ? (Math.sign(l.pred - l.base) === Math.sign(act - l.base) ? '✔ 對' : '✘ 錯') : '等收盤';
       var band = act != null ? (act >= l.low && act <= l.high ? '✔' : '✘') : '';
-      h += '<tr><td>' + l.target + '</td><td>' + l.name + '</td><td>' + (l.model === 'B' ? '含美股' : '初步') + '</td><td>' + f(l.base, q) + '</td><td>' + f(l.pred, q) + '</td><td>' + f(l.low, q) + '～' + f(l.high, q) + '</td><td>' + (act ? f(act, q) : '—') + '</td><td>' + (act ? f(act - l.pred, q) : '') + '</td><td>' + dirOk + '</td><td>' + band + '</td></tr>';
+      h += '<tr><td>' + l.target + '</td><td>' + l.name + '</td><td>' + (MODEL_LBL[l.model] || '初步') + '</td><td>' + f(l.base, q) + '</td><td>' + f(l.pred, q) + '</td><td>' + f(l.low, q) + '～' + f(l.high, q) + '</td><td>' + (act ? f(act, q) : '—') + '</td><td>' + (act ? f(act - l.pred, q) : '') + '</td><td>' + dirOk + '</td><td>' + band + '</td></tr>';
     });
     $('logTable').innerHTML = h + '</tbody>';
   }
