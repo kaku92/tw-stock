@@ -335,7 +335,7 @@ function buildReport(res) {
   const res0 = E.build(D, '^TWII');
   const lastDate = res0.rows[res0.rows.length - 1].date;
   log('最後一個完整交易日：', lastDate);
-  const hm = twNow().toISOString().slice(11, 16), intraday = hm >= '09:00' && hm < '13:40';
+  const hm = twNow().toISOString().slice(11, 16), intraday = hm >= '09:00' && hm < '13:35';   // 13:30 收盤
   if (intraday) log('盤中：只更新預測紀錄，不抓討論區');
   if (!intraday) try { await updateChat(); } catch (e) { log('盤後閒聊失敗：', e.message); }
   if (!intraday) {
