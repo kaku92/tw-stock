@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..'), DATA = path.join(ROOT, 'data');
 const E = require('../js/engine.js'), TD = require('../js/discuss.js');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 const BACKFILL_FROM = process.env.BACKFILL_FROM || '2025-10-01';   // 盤後閒聊往回補到哪一天
-const MAX_FETCH = +(process.env.MAX_FETCH || 30);                  // 每次最多補幾天（對 PTT 客氣一點）
+const MAX_FETCH = +(process.env.MAX_FETCH || 60);                  // 每次最多補幾天（對 PTT 客氣一點）
 
 const log = (...a) => console.log(...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -227,7 +227,7 @@ function buildReport(res) {
   if (thr) add(thr.reasons, 1);
   const saidTop = TD.topReasons(said, 3);
   const saidData = saidTop.map(k => nm[k].data).filter(Boolean);
-  const agree = dataTop.length ? dataTop.some(k => saidData.indexOf(k) >= 0) : null;
+  const agree = dataTop.length && saidTop.length ? dataTop.some(k => saidData.indexOf(k) >= 0) : null;
 
   /* ---- 長期學習 ---- */
   const L = [];
@@ -275,13 +275,14 @@ function buildReport(res) {
 
   /* ---- 寫成白話的「學到什麼」 ---- */
   const pc = x => Math.round(x * 100) + '%';
+  const dLabel = (+date.slice(5, 7)) + '/' + (+date.slice(8, 10));
   const t0 = today.filter(x => x.sym === '^TWII')[0];
-  if (t0 && t0.pred) L.push(`今天模型${t0.pred.src === 'live' ? '開盤前' : '（用當時資料重算）'}猜加權指數 ${t0.pred.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.pred.ret).toFixed(2)}%，實際 ${t0.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.ret).toFixed(2)}%：方向${t0.pred.hit ? '猜對' : '猜錯'}${t0.pred.inBand ? '，也在預測範圍內' : '，而且超出預測範圍（模型沒料到這麼大的變動）'}。`);
+  if (t0 && t0.pred) L.push(`${dLabel} 模型${t0.pred.src === 'live' ? '開盤前' : '（用當時資料重算）'}猜加權指數 ${t0.pred.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.pred.ret).toFixed(2)}%，實際 ${t0.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.ret).toFixed(2)}%：方向${t0.pred.hit ? '猜對' : '猜錯'}${t0.pred.inBand ? '，也在預測範圍內' : '，而且超出預測範圍（模型沒料到這麼大的變動）'}。`);
   if (parts.length) {
     const o = parts.filter(p => p[0] === 'other')[0];
-    if (o && Math.abs(o[1]) > Math.max(0.5, Math.abs(last.ret) * 0.6)) L.push(`今天的漲跌大部分（${o[1] > 0 ? '+' : ''}${o[1].toFixed(2)}%）不是美股、外資、匯率能解釋的，屬於「其他」：通常是台灣自己的消息、政策或大型股個別事件。這種日子要看新聞和討論才知道原因。`);
+    if (o && Math.abs(o[1]) > Math.max(0.5, Math.abs(last.ret) * 0.4)) L.push(`這天的漲跌有一大塊（${o[1] > 0 ? '+' : ''}${o[1].toFixed(2)}%）不是美股、外資、匯率能解釋的，屬於「其他」：通常是台灣自己的消息、政策或大型股個別事件。這種日子要看新聞和討論才知道原因。`);
   }
-  if (saidTop.length && dataTop.length) L.push(agree ? `大家今天最常提的原因（${saidTop.map(k => nm[k].name).join('、')}）跟數據拆解的最大因素（${dataTop.map(k => DATA_NAME[k]).join('、')}）一致。` : `大家今天最常提的是「${saidTop.map(k => nm[k].name).join('、')}」，但數據拆解顯示影響最大的是「${dataTop.map(k => DATA_NAME[k]).join('、')}」。討論區講的不一定是真正推動股價的原因。`);
+  if (saidTop.length && dataTop.length) L.push(agree ? `大家這天最常提的原因（${saidTop.map(k => nm[k].name).join('、')}）跟數據拆解的最大因素（${dataTop.map(k => DATA_NAME[k]).join('、')}）一致。` : `大家這天最常提的是「${saidTop.map(k => nm[k].name).join('、')}」，但數據拆解顯示影響最大的是「${dataTop.map(k => DATA_NAME[k]).join('、')}」。討論區講的不一定是真正推動股價的原因。`);
   if (agreeRate != null && journal.agree.length >= 10) L.push(`累計 ${journal.agree.length} 天，大家說的主因和數據一致的比例是 ${pc(agreeRate)}。`);
   if (chatEval.n >= 20) {
     const h = chatEval.hit, base = Math.max(chatEval.alwaysUp, 1 - chatEval.alwaysUp);
@@ -292,6 +293,10 @@ function buildReport(res) {
     L.push(`PTT 盤後閒聊情緒拿來猜「隔天」加權指數：${chatEval.n} 天猜對 ${pc(h)}（每天都猜${chatEval.alwaysUp >= 0.5 ? '漲' : '跌'}的話是 ${pc(base)}）。${v}`);
     if (chatEval.sameDay != null) L.push(`反過來看，盤後閒聊的情緒跟「當天」漲跌一致的比例是 ${pc(chatEval.sameDay)}：大家的情緒大多是在<b>反映</b>今天已經發生的漲跌，而不是預告明天。`);
   } else L.push(`PTT 盤後閒聊的歷史資料還在累積（目前 ${chatEval.n} 天可評估，至少要 20 天才下結論，120 天以上模型才會試著把它當成預測因素）。`);
+  if (pttEval.n >= 20) {
+    const base = Math.max(pttEval.alwaysUp, 1 - pttEval.alwaysUp);
+    L.push(`PTT 股票板「文章標題」的情緒（${pttEval.n} 天）猜隔天方向猜對 ${pc(pttEval.hit)}，每天都猜${pttEval.alwaysUp >= 0.5 ? '漲' : '跌'}是 ${pc(base)}${pttEval.hit >= base + 0.05 ? '，略有幫助' : '，<b>沒有比較準</b>'}；跟「當天」漲跌一致的比例是 ${pc(pttEval.sameDay)}。`);
+  }
   const lift = tagLift.filter(x => x.miss - x.ok >= 0.08 && missN >= 8)[0];
   if (lift) L.push(`模型猜錯（超出範圍）的 ${missN} 天裡，大家有 ${pc(lift.miss)} 的日子在討論「${lift.name}」，平常只有 ${pc(lift.ok)}。${lift.data ? '' : '這是模型目前<b>沒有</b>的資料，代表遇到這類消息時，模型的預測要打折扣。'}`);
   const useS = Object.keys(res).filter(s => res[s].use).map(s => res[s].name);
@@ -317,10 +322,14 @@ function buildReport(res) {
   const res0 = E.build(D, '^TWII');
   const lastDate = res0.rows[res0.rows.length - 1].date;
   log('最後一個完整交易日：', lastDate);
-  try { await updateChat(); } catch (e) { log('盤後閒聊失敗：', e.message); }
-  try { await updatePosts(lastDate); } catch (e) { log('熱門文章失敗：', e.message); }
-  try { await updateNews(lastDate); } catch (e) { log('新聞失敗：', e.message); }
-  try { await updateThreads(lastDate); } catch (e) { log('Threads 失敗：', e.message); }
+  const hm = twNow().toISOString().slice(11, 16), intraday = hm >= '09:00' && hm < '13:40';
+  if (intraday) log('盤中：只更新預測紀錄，不抓討論區');
+  if (!intraday) try { await updateChat(); } catch (e) { log('盤後閒聊失敗：', e.message); }
+  if (!intraday) {
+    try { await updatePosts(lastDate); } catch (e) { log('熱門文章失敗：', e.message); }
+    try { await updateNews(lastDate); } catch (e) { log('新聞失敗：', e.message); }
+    try { await updateThreads(lastDate); } catch (e) { log('Threads 失敗：', e.message); }
+  }
   // 只留最近 60 天的文章／新聞明細（盤後閒聊的分數全部保留，模型要用）
   ['posts', 'news', 'threads'].forEach(k => { Object.keys(crowd[k]).sort().slice(0, -60).forEach(d => { delete crowd[k][d]; }); });
   writeJson('crowd.json', crowd);

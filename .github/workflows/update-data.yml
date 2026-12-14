@@ -11,7 +11,7 @@ on:
     - cron: '23 9 * * 1-5'    # 台灣 17:23（補跑，也掃描）
   push:
     branches: [main]
-    paths: ['我的股票.txt', 'js/lexicon.js']
+    paths: ['我的股票.txt', 'js/lexicon.js', 'js/discuss.js']
   workflow_dispatch:
     inputs:
       scan:
@@ -39,6 +39,14 @@ jobs:
           python-version: '3.12'
       - name: 更新股價、外資、新聞、PTT
         run: python scripts/update.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 盤後分析、PTT 盤後閒聊、對答案
+        continue-on-error: true
+        env:
+          THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
+        run: node scripts/postmarket.js
       - name: 掃描上漲趨勢
         if: github.event.schedule == '43 7 * * 1-5' || github.event.schedule == '23 9 * * 1-5' || inputs.scan
         continue-on-error: true

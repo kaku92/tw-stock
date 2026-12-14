@@ -143,6 +143,15 @@
     ol,ul{padding-left:22px}
     #divUpcoming,#divTables{overflow-x:auto}
   }
+  #post .tags span{display:inline-block;font-size:12.5px;padding:2px 9px;border-radius:99px;background:#eef3fb;color:#1b4f8f;margin:2px 4px 2px 0}
+  #post .tags span.d{background:#fff1e6;color:#9a4a10}
+  #post .q{font-size:13px;color:var(--ink2);margin:2px 0;padding-left:10px;border-left:3px solid var(--line)}
+  #post .lesson li{margin:6px 0}
+  #post .ptrow{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;border-bottom:1px solid var(--line);padding:8px 0}
+  #post .ptrow .nm{min-width:120px;font-weight:600}
+  .moodbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:#eceff3;margin:6px 0;max-width:420px}
+  .moodbar i{display:block;height:100%}
+  .homepost{margin:10px 0 0;padding:8px 12px;background:#f5f8fc;border-radius:8px;font-size:14px}
 </style>
 </head>
 <body>
@@ -151,10 +160,10 @@
   <p>資料更新：<span id="upd">—</span></p>
 </header>
 <nav>
-  <a href="#home">今日重點</a><a href="#forecast">今日預測</a><a href="#mine">我的持股</a><a href="#div">配息與填息</a><a href="#watch">自選股票</a><a href="#scan">上漲趨勢掃描</a><a href="#history">走勢與大事件</a><a href="#why">每天為什麼漲跌</a><a href="#senti">新聞與討論區</a><a href="#factors">哪些因素最重要</a><a href="#learn">預測準不準</a><a href="#howto">怎麼更新・名詞</a>
+  <a href="#home">今日重點</a><a href="#forecast">今日預測</a><a href="#post">盤後分析</a><a href="#mine">我的持股</a><a href="#div">配息與填息</a><a href="#watch">自選股票</a><a href="#scan">上漲趨勢掃描</a><a href="#history">走勢與大事件</a><a href="#why">每天為什麼漲跌</a><a href="#senti">新聞與討論區</a><a href="#factors">哪些因素最重要</a><a href="#learn">預測準不準</a><a href="#howto">怎麼更新・名詞</a>
 </nav>
 <div id="bnav">
-  <a href="#home" class="on"><span>🏠</span>重點</a><a href="#forecast"><span>📈</span>預測</a><a href="#mine"><span>💰</span>持股</a><a href="#div"><span>🎁</span>配息</a><a href="#more"><span>☰</span>更多</a>
+  <a href="#home" class="on"><span>🏠</span>重點</a><a href="#forecast"><span>📈</span>預測</a><a href="#post"><span>📋</span>盤後</a><a href="#mine"><span>💰</span>持股</a><a href="#div"><span>🎁</span>配息</a><a href="#more"><span>☰</span>更多</a>
 </div>
 <div id="tipbox" role="dialog"></div>
 <main>
@@ -164,6 +173,7 @@
     <h2>今日重點</h2>
     <p class="fresh" id="fresh"></p>
     <div id="homeRows"></div>
+    <div class="homepost" id="homePost" hidden></div>
     <div class="holdbox" id="homeHold"></div>
     <p class="sub" style="margin:10px 0 0"><span class="up">紅色＝漲</span>、<span class="down">綠色＝跌</span>（台股習慣，跟美股相反）。看到 <button class="tip" data-tip="這種小圓圈可以點，會跳出白話解釋。">?</button> 可以點開看解釋。</p>
   </section>
@@ -181,6 +191,26 @@
     <details class="more"><summary>這次預測主要根據什麼？（點開看）</summary>
     <p class="sub">每一列是一個因素「讓預測往上或往下推了多少 %」。往右（紅）＝推高，往左（綠）＝壓低。</p>
     <div class="grid" id="fccWrap"></div>
+    </details>
+  </section>
+
+  <section id="post">
+    <h2 id="postTitle">盤後分析</h2>
+    <p class="sub" id="postNote">每個交易日收盤後自動整理：今天為什麼漲跌、模型猜得準不準、PTT 和新聞大家怎麼說，以及長期下來「學到什麼」。這是學習用的整理，<b>不是買賣建議</b>。</p>
+    <div id="postToday"></div>
+    <h3>數據怎麼解釋今天的漲跌（加權指數）</h3>
+    <div id="postWhy"></div>
+    <h3>大家怎麼說</h3>
+    <div id="postTalk"></div>
+    <h3>學到什麼（每天自動累積）</h3>
+    <ul class="lesson" id="postLessons"></ul>
+    <details class="more"><summary>討論區情緒到底有沒有用？（成績單）</summary>
+      <div class="kpi" id="postKpi"></div>
+      <p class="sub" id="postKpiNote"></p>
+      <div id="postLift"></div>
+    </details>
+    <details class="more"><summary>最近 20 個交易日紀錄</summary>
+      <div class="scroll" style="max-height:none"><table id="postHist"></table></div>
     </details>
   </section>
 
@@ -396,14 +426,15 @@
     </div>
   </section>
 </main>
-<footer>資料來源：Yahoo Finance、臺灣證券交易所。僅供學習參考，不構成投資建議。</footer>
+<footer>資料來源：Yahoo Finance、臺灣證券交易所、鉅亨網、PTT 股票板。僅供學習參考，不構成投資建議。</footer>
 
 <script>if(location.protocol!=="file:")document.body.classList.add("web")</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>/* 加上時間參數，避免手機一直用舊的快取資料 */
-(function(){var v=Math.floor(Date.now()/300000);document.write('<script src="data/data.js?v='+v+'"><\/script><script src="data/scan.js?v='+v+'" onerror="window.SCAN_DATA=null"><\/script>')})();</script>
+(function(){var v=Math.floor(Date.now()/300000);document.write('<script src="data/data.js?v='+v+'"><\/script><script src="data/scan.js?v='+v+'" onerror="window.SCAN_DATA=null"><\/script><script src="data/postmarket.js?v='+v+'" onerror="window.POSTMARKET=null"><\/script>')})();</script>
 <script src="js/events.js"></script>
 <script src="js/lexicon.js"></script>
+<script src="js/discuss.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/app.js"></script>
 </body>
