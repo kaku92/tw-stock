@@ -166,6 +166,9 @@ async function updateThreads(date) {
 }
 
 /* ---------------- 5. 模型預測紀錄＋盤後報告 ---------------- */
+const meanOf = a => a.reduce((s, v) => s + v, 0) / a.length;
+function corrOf(a, b) { const ma = meanOf(a), mb = meanOf(b); let c = 0, va = 0, vb = 0; a.forEach((x, i) => { c += (x - ma) * (b[i] - mb); va += (x - ma) ** 2; vb += (b[i] - mb) ** 2; }); return c / Math.sqrt(va * vb); }
+function residOn(y, x) { const mx = meanOf(x), my = meanOf(y); let c = 0, v = 0; x.forEach((xx, i) => { c += (xx - mx) * (y[i] - my); v += (xx - mx) ** 2; }); const b = c / v; return y.map((yy, i) => yy - my - b * (x[i] - mx)); }
 function chatScores() { const o = {}; Object.keys(crowd.chat).forEach(d => { if (crowd.chat[d].n >= 30) o[d] = crowd.chat[d].score; }); return o; }
 
 function analyze() {
@@ -176,20 +179,23 @@ function analyze() {
   syms.forEach(([sym, name]) => {
     const m = E.build(D, sym);
     if (!E.forecast(m)) return;
-    const a = E.backtest(m), b = E.backtest(m, null, true);
-    const use = !!(a.all && b.all && a.all.n >= 40 && a.all.mae < b.all.mae);
-    const fc = E.forecast(m, !use), bt = use ? a : b;
+    const a = E.backtest(m), b = E.backtest(m, null, true), c = E.backtest(m, null, 'chat');
+    // 跟網頁一樣：不用情緒／全部情緒／只用盤後閒聊，回測誤差最小的就用
+    let mode = true, bt = b;
+    if (a.all && b.all && a.all.n >= 40 && a.all.mae < bt.all.mae * 0.99) { mode = false; bt = a; }
+    if (c.all && b.all && c.all.n >= 40 && c.all.mae < bt.all.mae * 0.99 && E.forecast(m, 'chat').sentiOn) { mode = 'chat'; bt = c; }
+    const use = mode !== true, fc = E.forecast(m, mode);
     // 開盤前的預測才記（開盤後就鎖住，不再改）
     if (nowStr < fc.targetDate + ' 09:00') {
       const day = journal.fc[fc.targetDate] = journal.fc[fc.targetDate] || {};
-      day[sym] = { made: D.updated, model: fc.model, base: round(fc.base, 2), ret: round(fc.retPct, 3), sigma: round(fc.sigma, 3), pUp: round(fc.pUp, 3), low: round(fc.low, 2), high: round(fc.high, 2), senti: fc.sentiOn };
+      day[sym] = { made: D.updated, model: fc.model, mode: mode === true ? 'none' : mode === 'chat' ? 'chat' : 'all', base: round(fc.base, 2), ret: round(fc.retPct, 3), sigma: round(fc.sigma, 3), pUp: round(fc.pUp, 3), low: round(fc.low, 2), high: round(fc.high, 2), senti: fc.sentiOn };
     }
     // 對答案
     m.rows.forEach(r => {
       const j = (journal.fc[r.date] || {})[sym];
       if (j && j.act == null) { j.act = round(r.close, 2); j.actRet = round(r.ret, 3); j.hit = Math.sign(j.ret) === Math.sign(r.ret); j.inBand = r.close >= j.low && r.close <= j.high; }
     });
-    out[sym] = { name, m, fc, bt, a, b, use, A: E.attribution(m) };
+    out[sym] = { name, m, fc, bt, a, b, c, use, mode, A: E.attribution(m) };
   });
   return out;
 }
@@ -237,7 +243,7 @@ function buildReport(res) {
   const live = { n: liveT.length, hit: liveT.filter(x => x.hit).length, band: liveT.filter(x => x.inBand).length };
   // (b) 盤後閒聊情緒 → 隔天加權指數方向
   function evalCrowd(src, minAbs) {
-    let n = 0, hit = 0, same = 0, sameN = 0, up = 0; const xs = [], ys = [];
+    let n = 0, hit = 0, same = 0, sameN = 0, up = 0; const xs = [], ys = [], ss = [];
     Object.keys(src).forEach(d => {
       const v = src[d]; if (v == null) return;
       const i = idx[d];
@@ -245,13 +251,17 @@ function buildReport(res) {
       // 隔一個交易日
       let j = i != null ? i + 1 : rowsT.findIndex(r => r.date > d);
       if (j < 0 || j >= rowsT.length || !rowsT[j]) return;
-      xs.push(v); ys.push(rowsT[j].ret);
+      xs.push(v); ys.push(rowsT[j].ret); ss.push(rowsT[j].sox);
       if (Math.abs(v) < minAbs) return;
       n++; if (Math.sign(v) === Math.sign(rowsT[j].ret)) hit++; if (rowsT[j].ret > 0) up++;
     });
     const mx = xs.reduce((s, v) => s + v, 0) / (xs.length || 1), my = ys.reduce((s, v) => s + v, 0) / (ys.length || 1);
     let c = 0, vx = 0, vy = 0; xs.forEach((x, i) => { c += (x - mx) * (ys[i] - my); vx += (x - mx) ** 2; vy += (ys[i] - my) ** 2; });
-    return { n, hit: n ? hit / n : null, alwaysUp: n ? up / n : null, sameDay: sameN ? same / sameN : null, corr: xs.length > 10 ? round(c / Math.sqrt(vx * vy), 3) : null, days: xs.length };
+    // 扣掉「昨晚美股（費半）」的影響後還剩多少關係：留言常在晚上看完美股才寫，等於間接反映美股
+    let pcorr = null;
+    const ok = xs.map((x, i) => ss[i] != null), X = xs.filter((x, i) => ok[i]), Y = ys.filter((x, i) => ok[i]), S = ss.filter((x, i) => ok[i]);
+    if (X.length > 30) { const r = (a, b) => residOn(a, b); pcorr = round(corrOf(r(X, S), r(Y, S)), 3); }
+    return { n, hit: n ? hit / n : null, alwaysUp: n ? up / n : null, sameDay: sameN ? same / sameN : null, corr: xs.length > 10 ? round(c / Math.sqrt(vx * vy), 3) : null, corrUS: X.length > 30 ? round(corrOf(X, S), 3) : null, pcorr, days: xs.length };
   }
   const chatEval = evalCrowd(D.crowd, 0.05);
   const pttTitles = {}; Object.keys((D.sentiment || {}).ptt || {}).forEach(d => { pttTitles[d] = TD.score(D.sentiment.ptt[d]); });
@@ -291,7 +301,8 @@ function buildReport(res) {
     else if (h <= 0.45) v = '比擲硬幣還差，反而像「反指標」（大家越樂觀隔天越容易跌）。模型會自動學到這個負相關，但樣本不夠多時不要太相信。';
     else v = '跟擲硬幣差不多，<b>單看討論區情緒猜不出隔天漲跌</b>。';
     L.push(`PTT 盤後閒聊情緒拿來猜「隔天」加權指數：${chatEval.n} 天猜對 ${pc(h)}（每天都猜${chatEval.alwaysUp >= 0.5 ? '漲' : '跌'}的話是 ${pc(base)}）。${v}`);
-    if (chatEval.sameDay != null) L.push(`反過來看，盤後閒聊的情緒跟「當天」漲跌一致的比例是 ${pc(chatEval.sameDay)}：大家的情緒大多是在<b>反映</b>今天已經發生的漲跌，而不是預告明天。`);
+    if (chatEval.pcorr != null && chatEval.corrUS != null && chatEval.corrUS >= 0.2) L.push(`但要小心：盤後閒聊的情緒跟「昨晚美股費半」的相關是 ${chatEval.corrUS.toFixed(2)}，因為很多人是晚上看完美股才留言。<b>把美股的影響扣掉之後，情緒和隔天漲跌的相關只剩 ${chatEval.pcorr.toFixed(2)}</b>（${Math.abs(chatEval.pcorr) < 0.1 ? '幾乎沒有關係' : '還有一點關係'}）。也就是說，大家的情緒多半只是轉述美股，模型本來就已經看美股了。`);
+    if (chatEval.sameDay != null && chatEval.sameDay >= 0.58) L.push(`反過來看，盤後閒聊的情緒跟「當天」漲跌一致的比例是 ${pc(chatEval.sameDay)}：大家的情緒大多是在<b>反映</b>今天已經發生的漲跌，而不是預告明天。`);
   } else L.push(`PTT 盤後閒聊的歷史資料還在累積（目前 ${chatEval.n} 天可評估，至少要 20 天才下結論，120 天以上模型才會試著把它當成預測因素）。`);
   if (pttEval.n >= 20) {
     const base = Math.max(pttEval.alwaysUp, 1 - pttEval.alwaysUp);
@@ -299,8 +310,10 @@ function buildReport(res) {
   }
   const lift = tagLift.filter(x => x.miss - x.ok >= 0.08 && missN >= 8)[0];
   if (lift) L.push(`模型猜錯（超出範圍）的 ${missN} 天裡，大家有 ${pc(lift.miss)} 的日子在討論「${lift.name}」，平常只有 ${pc(lift.ok)}。${lift.data ? '' : '這是模型目前<b>沒有</b>的資料，代表遇到這類消息時，模型的預測要打折扣。'}`);
-  const useS = Object.keys(res).filter(s => res[s].use).map(s => res[s].name);
-  L.push(useS.length ? `回測後，這些標的加入新聞／討論區情緒會比較準，已自動使用：${useS.join('、')}。` : '回測後，加入新聞／討論區情緒都沒有讓預測更準，所以模型目前不使用（每次更新都會重新比較）。');
+  const useS = Object.keys(res).filter(s => res[s].use).map(s => res[s].name + (res[s].mode === 'chat' ? '（只用盤後閒聊）' : ''));
+  const tc = res['^TWII'];
+  if (tc.c && tc.c.all && tc.b.all && tc.c.all.n >= 40) L.push(`加權指數回測 ${tc.b.all.n} 天：不用情緒方向猜對 ${pc(tc.b.all.hit)}、平均誤差 ${tc.b.all.maePct.toFixed(2)}%；加入盤後閒聊情緒 ${pc(tc.c.all.hit)}、${tc.c.all.maePct.toFixed(2)}%${tc.a.all ? `；新聞＋PTT 標題＋盤後閒聊全加 ${pc(tc.a.all.hit)}、${tc.a.all.maePct.toFixed(2)}%` : ''}。差距 ${Math.abs(tc.c.all.hit - tc.b.all.hit) * tc.b.all.n < 8 ? '只有幾天，算在運氣範圍內' : '有一點'}。`);
+  L.push(useS.length ? `每次更新都會重新回測，目前這些標的加入討論區情緒後誤差明顯比較小（小 1% 以上），所以自動使用：${useS.join('、')}。其他標的不使用。` : '每次更新都會重新回測，目前加入新聞／討論區情緒都沒有讓預測明顯更準（誤差要小 1% 以上才算），所以模型不使用。');
 
   const history = rowsT.slice(-20).map(r => {
     const j = (journal.fc[r.date] || {})['^TWII'], c = crowd.chat[r.date];
@@ -312,7 +325,7 @@ function buildReport(res) {
     today, attrTop: parts.map(p => [p[0], round(p[1], 3)]),
     talk: { chat: chat || null, posts, news: news || null, threads: thr || null, saidTop, dataTop, agree },
     lessons: L,
-    score: { live, backtest: T.bt.last60 ? { n: T.bt.last60.n, hit: round(T.bt.last60.hit, 3), band: round(T.bt.last60.band, 3) } : null, chat: chatEval, pttTitles: pttEval, tagLift: tagLift.slice(0, 6), missN, okN, agreeRate: round(agreeRate, 3), agreeN: journal.agree.length },
+    score: { live, backtest: T.bt.last60 ? { n: T.bt.last60.n, hit: round(T.bt.last60.hit, 3), band: round(T.bt.last60.band, 3) } : null, chat: chatEval, pttTitles: pttEval, modes: Object.fromEntries(Object.keys(res).map(k => [k, res[k].mode === true ? 'none' : res[k].mode === 'chat' ? 'chat' : 'all'])), tagLift: tagLift.slice(0, 6), missN, okN, agreeRate: round(agreeRate, 3), agreeN: journal.agree.length },
     history,
     crowd: D.crowd   // 網頁的模型也用得到
   };

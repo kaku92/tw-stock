@@ -20,7 +20,7 @@
     { key: 'gov', name: '國安基金／護盤', data: null, words: ['國安基金', '國家隊', '護盤', '撐盤', '公股', '行庫', '勞退', '金管會', '四大基金'] },
     { key: 'policy', name: '關稅／國際政治', data: null, words: ['關稅', '川普', '中國', '大陸', '地緣', '戰爭', '中東', '伊朗', '以色列', '俄', '制裁', '出口管制', '選舉'] },
     { key: 'tech', name: '技術面／期貨結算', data: null, words: ['結算', '作帳', '月線', '季線', '年線', '均線', '支撐', '壓力', '技術面', '跳空', '缺口', '融資', '斷頭', '量縮', '量能', '爆量'] },
-    { key: 'earn', name: '財報／營收', data: null, words: ['財報', '營收', '法說', 'EPS', '獲利', '毛利', '展望'] }
+    { key: 'earn', name: '財報／營收', data: null, words: ['財報', '營收', '法說', 'EPS', '毛利', '展望', '財測'] }
   ];
 
   function count(t, list) { var n = 0; for (var i = 0; i < list.length; i++) if (t.indexOf(list[i]) >= 0) n++; return n; }

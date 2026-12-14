@@ -145,7 +145,8 @@
     var base = wantUS ? FEATS_B : FEATS_A;
     ['lagFlow', 'news', 'ptt', 'chat'].forEach(function (f) {
       var cnt = 0; for (var i = Math.max(0, end - WINDOW); i < end; i++) if (rows[i][f] != null) cnt++;
-      if (cnt < 120 || ((noSenti || !USE_SENTI) && (f === 'news' || f === 'ptt' || f === 'chat'))) base = base.filter(function (g) { return g !== f; });
+      // noSenti：true＝不用任何情緒；'chat'＝只用 PTT 盤後閒聊
+      if (cnt < 120 || ((noSenti === true || !USE_SENTI) && (f === 'news' || f === 'ptt' || f === 'chat')) || (noSenti === 'chat' && (f === 'news' || f === 'ptt'))) base = base.filter(function (g) { return g !== f; });
     });
     return base;
   }

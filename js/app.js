@@ -28,11 +28,15 @@
   SYMS = SYMS.filter(function (s) {
     var m = models[s[0]] = E.build(D, s[0]);
     if (!E.forecast(m)) { SHORT.push(s[1]); return false; }
-    var a = E.backtest(m), b = E.backtest(m, null, true);
-    var use = !!(a.all && b.all && a.all.n >= 40 && a.all.mae < b.all.mae);
-    SENTI[s[0]] = { use: use, withS: a, noS: b };
-    bts[s[0]] = use ? a : b;
-    fcs[s[0]] = E.forecast(m, !use);
+    var a = E.backtest(m), b = E.backtest(m, null, true), c = E.backtest(m, null, 'chat');
+    // 三種都回測：不用情緒／全部情緒／只用 PTT 盤後閒聊，誤差最小的就用
+    var mode = true, best = b;
+    if (a.all && b.all && a.all.n >= 40 && a.all.mae < best.all.mae * 0.99) { mode = false; best = a; }
+    if (c.all && b.all && c.all.n >= 40 && c.all.mae < best.all.mae * 0.99 && E.forecast(m, 'chat').sentiOn) { mode = 'chat'; best = c; }
+    var use = mode !== true;
+    SENTI[s[0]] = { use: use, mode: mode, withS: a, noS: b, chat: c };
+    bts[s[0]] = best;
+    fcs[s[0]] = E.forecast(m, mode);
     return true;
   });
 
@@ -270,7 +274,7 @@
     var nx = fc.senti;
     $('sentiNext').innerHTML = '<h3>影響「' + md(fc.targetDate) + '」預測的新聞與討論</h3><div class="grid"><div class="fc"><b>鉅亨網新聞（開盤前）</b>　分數 ' + sc(nx && nx.news ? nx.news.score : null) + '　<span class="muted">' + (nx && nx.news ? nx.news.n + ' 則，利多 ' + nx.news.bull + '／利空 ' + nx.news.bear : '尚無') + '</span>' + tops(nx && nx.news, 6) + '</div>' +
       '<div class="fc"><b>PTT 股票板</b>　分數 ' + sc(nx && nx.ptt ? nx.ptt.score : null) + '　<span class="muted">' + (nx && nx.ptt ? nx.ptt.n + ' 篇' : '尚無（PTT 算到隔一個交易日）') + '</span>' + tops(nx && nx.ptt, 6, true) + '</div></div>' +
-      '<p class="sub">' + (fc.sentiOn ? '這次預測有用到情緒分數（影響大小請看上方「今日預測」的因素拆解）。' : '<b>目前預測沒有使用情緒分數</b>：回測顯示加了反而沒有比較準（見下方比較）。每次更新都會重新比較，等到哪天加了比較準，就會自動開始使用。') + '</p>' + '<p class="sub">各股票目前是否使用情緒：' + SYMS.map(function (x) { var z = SENTI[x[0]]; return x[1] + (z && z.use ? ' ✔ 使用' : ' ✘ 不使用'); }).join('、') + '</p>';
+      '<p class="sub">' + (fc.sentiOn ? '這次預測有用到情緒分數（影響大小請看上方「今日預測」的因素拆解）。' : '<b>目前預測沒有使用情緒分數</b>：回測顯示加了沒有明顯比較準（見下方比較）。每次更新都會重新比較（新聞、PTT 標題、PTT 盤後閒聊），等到哪天加了誤差明顯變小，就會自動開始使用。') + '</p>' + '<p class="sub">各股票目前是否使用情緒：' + SYMS.map(function (x) { var z = SENTI[x[0]]; return x[1] + (z && z.use ? (z.mode === 'chat' ? ' ✔ 只用盤後閒聊' : ' ✔ 使用') : ' ✘ 不使用'); }).join('、') + '</p>';
     var withS = SENTI['^TWII'].withS, noS = SENTI['^TWII'].noS;
     function k(t, a, b, unit, better) { var d = a - b; return '<div><span class="muted">' + t + '</span><b>' + a.toFixed(unit === '%' ? 0 : 0) + unit + '</b><span class="muted" style="font-size:12px">沒加情緒：' + b.toFixed(0) + unit + '（' + (Math.abs(d) < 0.5 ? '差不多' : (better(d) ? '較好' : '較差')) + '）</span></div>'; }
     if (withS.all && noS.all) {
