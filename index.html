@@ -61,6 +61,62 @@
   section{scroll-margin-top:60px}
   .grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
   body.web .local-only,body:not(.web) .web-only{display:none}
+
+  /* ---- 新手友善版 ---- */
+  button{font:inherit;cursor:pointer}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 14px;min-height:40px}
+  .btn.pri{background:#10213a;color:#fff;border-color:#10213a}
+  .tip{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#e8eef7;color:#1b4f8f;font-size:12px;font-weight:700;margin-left:4px;vertical-align:1px;cursor:pointer;border:0;padding:0;min-height:0}
+  #tipbox{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto;background:#10213a;color:#fff;padding:14px 16px;border-radius:12px;font-size:15px;line-height:1.6;box-shadow:0 8px 30px rgba(0,0,0,.25);z-index:50;display:none}
+  #tipbox.on{display:block} #tipbox b{color:#ffd479} #tipbox small{display:block;color:#aab8cc;margin-top:6px}
+  .warn.slim{display:flex;gap:8px;align-items:flex-start}
+  #home{border:2px solid #10213a}
+  #home .row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  #home .row:last-child{border-bottom:0}
+  #home .nm{font-weight:700;font-size:16px} #home .nm small{font-weight:400;color:var(--ink2);font-size:12.5px;margin-left:4px}
+  #home .now{text-align:right;font-weight:700;font-size:17px} #home .now small{display:block;font-size:13px;font-weight:600}
+  #home .say{grid-column:1/3;font-size:14.5px}
+  .verdict{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:700;font-size:14px;margin-right:6px}
+  .verdict.up{background:#fdecea;color:var(--up)} .verdict.down{background:#e6f4ea;color:var(--down)} .verdict.flat{background:#f1f3f4;color:#444}
+  .fresh{font-size:13.5px;color:var(--ink2);margin:0 0 6px} .fresh.old{color:#b06000;font-weight:600}
+  .holdbox{margin-top:10px;background:#f6f8fb;border-radius:10px;padding:12px 14px}
+  .holdbox .pl{font-size:26px;font-weight:700}
+  .fold>h2{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;min-height:32px;-webkit-tap-highlight-color:transparent}
+  .fold>h2::after{content:"展開 ▾";font-size:13px;font-weight:600;color:var(--accent);flex:0 0 auto;border:1px solid #cfe0f5;border-radius:99px;padding:3px 10px}
+  .fold.open>h2::after{content:"收起 ▴"}
+  .fold>.lead{color:var(--ink2);font-size:14px;margin:6px 0 0}
+  .fold>.fbody{display:none;margin-top:12px}
+  .fold.open>.fbody{display:block}
+  .group{font-size:13px;font-weight:700;color:var(--ink2);letter-spacing:1px;margin:22px 4px 8px}
+  .fc .verdict{font-size:15px}
+  .fc details,.more{margin-top:8px;font-size:13.5px}
+  details>summary{cursor:pointer;color:var(--accent);padding:6px 0;min-height:32px}
+  .hcards{display:none}
+  .addbox{border:1px dashed #b9c6d8;border-radius:12px;padding:4px 12px 10px;margin:10px 0;font-size:inherit}
+  .addbox>summary{font-weight:700;font-size:15.5px;padding:8px 0}
+  .pair{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0}
+  .hcard{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+  .hcard .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .hcard .pl{font-size:22px;font-weight:700}
+  .hcard dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:8px 0 0;font-size:13.5px}
+  .hcard dt{color:var(--ink2)} .hcard dd{margin:0;text-align:right}
+  .hcard button{margin-top:8px}
+  #formMsg{color:var(--up);font-size:14px;min-height:0}
+  #bnav{display:none}
+  @media (max-width:700px){
+    body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+    nav{display:none}
+    #bnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:#fff;border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -2px 10px rgba(0,0,0,.06)}
+    #bnav a{flex:1;text-align:center;text-decoration:none;color:#333;font-size:12px;padding:4px 0;border-radius:8px;line-height:1.3}
+    #bnav a span{display:block;font-size:20px;line-height:1.2}
+    #bnav a.on{color:var(--accent);background:#eef5ff}
+    .holdwrap{display:none}
+    .hcards{display:block}
+    .tabs button{min-height:38px}
+    #home .now{font-size:16px}
+    section{scroll-margin-top:10px}
+    .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px} .fc .big{font-size:24px} .fc .big span{display:block;font-size:14px!important}
+  }
   /* ---- 手機版 ---- */
   @media (max-width:700px){
     body{font-size:15px;-webkit-text-size-adjust:100%}
@@ -92,49 +148,83 @@
 <body>
 <header>
   <h1>台股漲跌分析與隔日預測</h1>
-  <p>加權指數＋你的自選股票｜每天用最新資料重新學習｜資料更新時間：<span id="upd">—</span></p>
+  <p>資料更新：<span id="upd">—</span></p>
 </header>
 <nav>
-  <a href="#forecast">今日預測</a><a href="#mine">我的持股</a><a href="#watch">自選股票</a><a href="#div">配息與填息</a><a href="#scan">上漲趨勢掃描</a><a href="#history">走勢與大事件</a><a href="#why">每天為什麼漲跌</a><a href="#senti">新聞與討論區</a><a href="#factors">哪些因素最重要</a><a href="#learn">預測準不準</a><a href="#howto">怎麼更新</a>
+  <a href="#home">今日重點</a><a href="#forecast">今日預測</a><a href="#mine">我的持股</a><a href="#div">配息與填息</a><a href="#watch">自選股票</a><a href="#scan">上漲趨勢掃描</a><a href="#history">走勢與大事件</a><a href="#why">每天為什麼漲跌</a><a href="#senti">新聞與討論區</a><a href="#factors">哪些因素最重要</a><a href="#learn">預測準不準</a><a href="#howto">怎麼更新・名詞</a>
 </nav>
+<div id="bnav">
+  <a href="#home" class="on"><span>🏠</span>重點</a><a href="#forecast"><span>📈</span>預測</a><a href="#mine"><span>💰</span>持股</a><a href="#div"><span>🎁</span>配息</a><a href="#more"><span>☰</span>更多</a>
+</div>
+<div id="tipbox" role="dialog"></div>
 <main>
-  <div class="warn"><b>重要提醒：</b>這是學習用的統計模型，不是投資建議。股價受突發消息影響很大，模型只能根據過去的規律給出「大概的方向和範圍」，常常會錯（請看下方「預測準不準」）。台股習慣：<span class="up">紅色＝漲</span>、<span class="down">綠色＝跌</span>。</div>
   <div id="loaderr"></div>
+
+  <section id="home">
+    <h2>今日重點</h2>
+    <p class="fresh" id="fresh"></p>
+    <div id="homeRows"></div>
+    <div class="holdbox" id="homeHold"></div>
+    <p class="sub" style="margin:10px 0 0"><span class="up">紅色＝漲</span>、<span class="down">綠色＝跌</span>（台股習慣，跟美股相反）。看到 <button class="tip" data-tip="這種小圓圈可以點，會跳出白話解釋。">?</button> 可以點開看解釋。</p>
+  </section>
+
+  <div class="warn slim"><span>⚠️</span><span><b>這是學習用的統計模型，不是投資建議。</b>它只能根據過去的規律猜「大概的方向和範圍」，常常會錯，遇到突發新聞更不準。<a href="#learn" data-open="learn">看它過去準不準</a></span></div>
 
   <section id="forecast">
     <h2>今日預測</h2>
     <p class="sub" id="fcnote"></p>
-    <p class="sub local-only">「目前股價」是你上次執行「更新資料.bat」時抓到的價格，不是即時報價。想看最新的，就再執行一次更新，然後按 Ctrl + F5。</p>
-    <p class="sub web-only">「目前股價」不是即時報價。網路版在交易日會自動更新：<b>早上 6～8 點</b>（美股收盤後，預測今天）、<b>盤中每小時</b>、<b>下午 2 點到 5 點半</b>（收盤和外資資料）。GitHub 的排程有時會晚一點。上方有寫資料更新時間。</p>
     <div class="grid" id="fcards"></div>
-    <h3>這次預測主要根據什麼？</h3>
+    <details class="more"><summary>「目前股價」多久更新一次？</summary>
+    <p class="sub local-only">「目前股價」是你上次執行「更新資料.bat」時抓到的價格，不是即時報價。想看最新的，就再執行一次更新，然後按 Ctrl + F5。</p>
+    <p class="sub web-only">「目前股價」不是即時報價。網路版在交易日會自動更新：<b>早上 6～8 點</b>（美股收盤後，預測今天）、<b>盤中每小時</b>、<b>下午 2 點到 5 點半</b>（收盤和外資資料）。GitHub 的排程有時會晚一點。最上面有寫資料更新時間。</p>
+    </details>
+    <details class="more"><summary>這次預測主要根據什麼？（點開看）</summary>
     <p class="sub">每一列是一個因素「讓預測往上或往下推了多少 %」。往右（紅）＝推高，往左（綠）＝壓低。</p>
     <div class="grid" id="fccWrap"></div>
+    </details>
   </section>
 
   <section id="mine">
     <h2>我的持股損益</h2>
-    <p class="sub">輸入你買了哪一檔、每股多少錢、買幾股，就會用最新價格幫你算賺賠。資料只存在這台電腦（或這支手機）的瀏覽器裡，不會傳到任何地方，所以電腦和手機要各自輸入一次。<b>1 張 = 1000 股</b>，零股就直接填股數。</p>
+    <p class="sub">輸入你買了哪一檔、每股多少錢、買幾股，就會用最新價格幫你算賺賠。<b>1 張 = 1000 股</b>，零股就直接填股數。資料只存在這支手機（或這台電腦）的瀏覽器裡，不會傳到任何地方，所以電腦和手機要各自輸入一次。</p>
+    <div class="hcards" id="holdCards"></div>
+    <div class="scroll holdwrap" style="max-height:none"><table id="holdTable"></table></div>
+    <div class="kpi" id="holdSum"></div>
+    <details id="addBox" class="addbox"><summary>＋ 新增一筆持股</summary>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
       <label>標的<br><select id="hSym"></select></label>
       <label>買進價（每股）<br><input id="hPrice" type="number" step="0.01" min="0" style="width:120px"></label>
       <label>股數<br><input id="hQty" type="number" step="1" min="1" style="width:110px"></label>
       <label>實際手續費（可不填）<br><input id="hFee" type="number" step="1" min="0" style="width:110px" placeholder="例如 7"></label>
       <label>買進日期（可不填）<br><input id="hDate" type="date"></label>
-      <button id="hAdd" style="padding:6px 14px">加入</button>
+      <button id="hAdd" class="btn pri">加入</button>
     </div>
+    <div id="formMsg"></div>
     <details style="font-size:13.5px;margin-bottom:10px"><summary>手續費設定（可調整）</summary>
       手續費率 <input id="feeRate" type="number" step="0.0001" value="0.1425" style="width:80px">%　
       券商折扣 <input id="feeDisc" type="number" step="0.01" value="0.57" style="width:60px">（例如 6 折填 0.6）　
       最低手續費 <input id="feeMin" type="number" step="1" value="1" style="width:60px"> 元<br><small class="muted">預設值是照你 12/11 買 0050 的成交單推算的：8,695 元付手續費 7 元，約 0.1425% 打 5.7 折。賣出時的手續費用這個設定估算。</small>
     </details>
-    <div class="scroll" style="max-height:none"><table id="holdTable"></table></div>
-    <div class="kpi" id="holdSum"></div>
-    <p class="sub">說明：「帳面損益」＝現價 × 股數 − 買進成本（含買進手續費；有填實際手續費就用你填的）。「賣出實拿損益」再扣掉賣出手續費和證交稅（股票 0.3%、ETF 0.1%）。「已領配息」是依買進日期和歷史除息紀錄估算（買進日要在除息日之前才領得到），沒填買進日期就不會算；實際入帳金額會再扣匯費，單筆超過 2 萬元還要扣 2.11% 補充保費。「含息損益」＝帳面損益＋已領配息。「預測收盤價下的損益」是用上方「今日預測」的價格估算，只是參考。</p>
+    </details>
+    <details class="more"><summary>這些數字怎麼算的？</summary><p class="sub">說明：「帳面損益」＝現價 × 股數 − 買進成本（含買進手續費；有填實際手續費就用你填的）。「賣出實拿損益」再扣掉賣出手續費和證交稅（股票 0.3%、ETF 0.1%）。「已領配息」是依買進日期和歷史除息紀錄估算（買進日要在除息日之前才領得到），沒填買進日期就不會算；實際入帳金額會再扣匯費，單筆超過 2 萬元還要扣 2.11% 補充保費。「含息損益」＝帳面損益＋已領配息。「預測收盤價下的損益」是用上方「今日預測」的價格估算，只是參考。</p></details>
   </section>
 
-  <section id="watch">
+  <section id="div" class="fold">
+    <h2>配息、除息與填息</h2>
+    <p class="lead">哪天要除息、可以領多少、除息後股價有沒有漲回來（填息）。</p>
+    <div class="fbody">
+    <p class="sub"><b>名詞：</b>除息日當天，股價會先扣掉要發的股利（＝「除息參考價」）。之後如果股價漲回除息前一天的收盤價，叫做<b>填息</b>（等於股利白拿）；除息當天收在參考價，叫<b>平息</b>；跌破參考價叫<b>貼息</b>（領了股利但股價虧更多）。</p>
+    <div id="divUpcoming"></div>
+    <div id="divTables"></div>
+    </div>
+  </section>
+
+  <div class="group" id="more">更多工具（點標題展開）</div>
+
+  <section id="watch" class="fold">
     <h2>自選股票（自己加入想追蹤的股票）</h2>
+    <p class="lead">加入或移除你想追蹤的股票。</p>
+    <div class="fbody">
     <div class="web-only">
       <p class="sub">網路版的自選清單存在 GitHub 上的 <code>我的股票.txt</code>，用手機也能改：</p>
       <ol>
@@ -157,17 +247,14 @@
     </div>
     <p class="sub">新加入的股票會自動出現在「今日預測」、「預測準不準」和「我的持股」的選單裡。上市不到約 3 個月的股票資料太少，暫時不會預測。</p>
     <div class="scroll" style="max-height:none"><table id="watchList"></table></div>
+    </div>
   </section>
 
-  <section id="div">
-    <h2>配息、除息與填息</h2>
-    <p class="sub"><b>名詞：</b>除息日當天，股價會先扣掉要發的股利（＝「除息參考價」）。之後如果股價漲回除息前一天的收盤價，叫做<b>填息</b>（等於股利白拿）；除息當天收在參考價，叫<b>平息</b>；跌破參考價叫<b>貼息</b>（領了股利但股價虧更多）。</p>
-    <div id="divUpcoming"></div>
-    <div id="divTables"></div>
-  </section>
 
-  <section id="scan">
+  <section id="scan" class="fold">
     <h2>上漲趨勢掃描</h2>
+    <p class="lead">用 7 個條件找出最近走勢偏強的股票，當作研究清單（不是推薦）。</p>
+    <div class="fbody">
     <div class="warn" style="margin-bottom:10px">這<b>不是推薦</b>，也不是買進建議。這裡只是用公式找出「最近走勢偏多」的股票，給你當作研究的起點。趨勢隨時會反轉，漲多的股票也可能已經太貴。請先看下面的「這個訊號過去準不準」。</div>
     <p class="sub" id="scanNote"></p>
     <details style="font-size:13.5px;margin-bottom:8px"><summary>怎麼打分數（滿分 7 分）</summary>
@@ -188,10 +275,15 @@
     <h3>目前分數最高的股票</h3>
     <div class="tabs" id="scanTabs"><button data-t="S" class="on">股票</button><button data-t="E">ETF</button></div>
     <div class="scroll"><table id="scanTable"></table></div>
+    </div>
   </section>
 
-  <section id="history">
+  <div class="group">進階分析（想深入了解再看）</div>
+
+  <section id="history" class="fold">
     <h2>走勢與大事件</h2>
+    <p class="lead">加權指數過去的走勢，以及大漲大跌那幾天發生了什麼事。</p>
+    <div class="fbody">
     <p class="sub">圓點是單日漲跌超過 4% 的日子。點圓點或下方事件可以看原因。</p>
     <div class="tabs" id="rangeTabs"></div>
     <div class="chart"><canvas id="priceChart"></canvas></div>
@@ -199,10 +291,13 @@
     <div id="phases"></div>
     <h3>重大漲跌事件（附新聞來源）</h3>
     <div id="events"></div>
+    </div>
   </section>
 
-  <section id="why">
+  <section id="why" class="fold">
     <h2>每天為什麼漲跌？（統計拆解）</h2>
+    <p class="lead">把每天加權指數的漲跌，拆成美股、匯率、外資等因素各占多少。</p>
+    <div class="fbody">
     <p class="sub">把加權指數每天的漲跌，拆成「美股半導體、恐慌指數、美債利率、新台幣匯率、外資買賣超」各自大約貢獻多少，剩下解釋不了的歸為「其他」（台灣本地新聞、情緒、個股消息）。這是統計估計，不是精確答案。</p>
     <div class="legend" id="attrLegend"></div>
     <div class="chart"><canvas id="attrChart"></canvas></div>
@@ -210,10 +305,13 @@
     <div id="dayDetail"></div>
     <h3>最近每天的拆解（點一列看詳細）</h3>
     <div class="scroll"><table id="attrTable"></table></div>
+    </div>
   </section>
 
-  <section id="senti">
+  <section id="senti" class="fold">
     <h2>新聞與討論區情緒</h2>
+    <p class="lead">新聞標題和 PTT 股票板的氣氛是偏樂觀還是悲觀。</p>
+    <div class="fbody">
     <p class="sub">每次更新會抓<b>鉅亨網台股新聞標題</b>和<b>PTT 股票板文章標題</b>，用「利多／利空關鍵字」打分數（PTT 還會參考推文數，以及［標的］文章標的「多」或「空」）。分數介於 -1（很悲觀）到 +1（很樂觀）。為了不偷看答案，<b>只有開盤前就看得到的新聞才算進當天</b>；PTT 只有日期沒有時間，所以算到隔一個交易日。模型會自己學這兩個分數有多重要。</p>
     <div id="sentiNext"></div>
     <h3>加入情緒之後，預測有變準嗎？（加權指數回測）</h3>
@@ -222,17 +320,23 @@
     <h3>最近每天的情緒（點標題可以看關鍵字怎麼判斷）</h3>
     <div class="scroll"><table id="sentiTable"></table></div>
     <p class="sub">關鍵字清單在 <code>js\lexicon.js</code>，可以自己增減。這種關鍵字方法很粗略（例如看不懂反諷、「跌幅收斂」會被當成利空），請當作輔助參考。</p>
+    </div>
   </section>
 
-  <section id="factors">
+  <section id="factors" class="fold">
     <h2>哪些因素最重要？</h2>
+    <p class="lead">哪些因素跟台股漲跌關係最大。</p>
+    <div class="fbody">
     <p class="sub" id="factorNote"></p>
     <div class="scroll" style="max-height:none"><table id="factorTable"></table></div>
     <div id="factorText"></div>
+    </div>
   </section>
 
-  <section id="learn">
+  <section id="learn" class="fold">
     <h2>預測準不準？（回測＋持續學習）</h2>
+    <p class="lead">假裝回到過去每一天做預測，再跟實際收盤比，看模型猜得準不準。</p>
+    <div class="fbody">
     <p class="sub">「回測」＝假裝回到過去每一天，只用當時已知的資料做預測，再跟實際收盤比。模型每天都用最近 250 個交易日重新學習，所以權重會隨市場改變。</p>
     <div class="tabs" id="symTabs"></div>
     <div class="kpi" id="kpis"></div>
@@ -243,12 +347,15 @@
     <h3>回測明細（最近 60 天）</h3>
     <div class="scroll"><table id="btTable"></table></div>
     <h3>我的實際預測紀錄（存在這台電腦的瀏覽器裡）</h3>
-    <p class="sub">每次打開網頁，會把當下的預測記下來（同一天同一種預測只記第一次），之後有收盤價就自動對答案。<button id="exportLog">下載紀錄</button> <button id="clearLog">清除紀錄</button></p>
+    <p class="sub">每次打開網頁，會把當下的預測記下來（同一天同一種預測只記第一次），之後有收盤價就自動對答案。<button id="exportLog" class="btn">下載紀錄</button> <button id="clearLog" class="btn">清除紀錄</button></p>
     <div class="scroll"><table id="logTable"></table></div>
+    </div>
   </section>
 
-  <section id="howto">
-    <h2>怎麼更新、怎麼看</h2>
+  <section id="howto" class="fold">
+    <h2>怎麼更新、名詞小抄</h2>
+    <p class="lead">資料什麼時候更新、怎麼放到手機桌面，還有名詞小抄。</p>
+    <div class="fbody">
     <div class="web-only">
       <p>你現在看的是<b>網路版</b>，資料由 GitHub 自動更新，電腦不用開。</p>
       <ul>
@@ -286,6 +393,7 @@
       <li><b>市場心理：</b>VIX 恐慌指數、近 5 日漲跌（追高殺低或反彈）。</li>
       <li><b>基本面、政策、地緣政治：</b>很難用每日數字表示，所以放在「其他」，並用上方的新聞事件補充說明。</li>
     </ul>
+    </div>
   </section>
 </main>
 <footer>資料來源：Yahoo Finance、臺灣證券交易所。僅供學習參考，不構成投資建議。</footer>

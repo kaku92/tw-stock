@@ -41,25 +41,44 @@
     : '美股還沒收盤，這是只靠台股自己資料的「初步預測」，範圍較寬。<b>建議明天早上 6 點後再更新一次</b>，會用到昨晚美股、準很多。';
   if (f0.intraday) note += ' 資料抓取時台股還在盤中，最新價只當參考，不拿來學習。';
   $('fcnote').innerHTML = note;
+  function verdict(r) { var a = Math.abs(r); if (a < 0.3) return ['flat', '→ 差不多']; var w = a < 1.5 ? '小' : '大'; return r > 0 ? ['up', '▲ 看' + w + '漲'] : ['down', '▼ 看' + w + '跌']; }
+  function tip(t) { return '<button class="tip" data-tip="' + t.replace(/"/g, '&quot;') + '" aria-label="說明">?</button>'; }
+  var TIP_RANGE = '<b>80% 可能範圍</b>：模型認為收盤價大約<b>十次有八次</b>會落在這個範圍裡。遇到大新聞的日子常常會跑出去。';
+  var TIP_PUP = '<b>上漲機率</b>：模型估計收盤會比前一個交易日高的機率。50% 就是完全沒把握，像擲硬幣。<small>模型過去的實際命中率請看「預測準不準」，通常比這個數字低。</small>';
+  var TIP_MODEL = '<b>含美股</b>：已經用到昨晚美股收盤（費半、那斯達克等），比較準。<br><b>初步</b>：美股還沒收盤，只靠台股自己的資料，範圍比較寬。';
+  function nowOf(s) { var fc = fcs[s[0]], m = models[s[0]]; return fc.intraday ? { p: fc.intraday.price, chg: (fc.intraday.price / fc.base - 1) * 100, lbl: '盤中 ' + updHM.slice(6) } : { p: fc.base, chg: m.rows[m.rows.length - 1].ret, lbl: md(fc.baseDate) + ' 收盤' }; }
   $('fcards').innerHTML = SYMS.map(function (s, i) {
-    var fc = fcs[s[0]], chg = fc.price - fc.base;
+    var fc = fcs[s[0]], q = DPS[s[0]], v = verdict(fc.retPct), now = nowOf(s);
     var lo = fc.low, hi = fc.high, span = hi - lo, min = lo - span * 0.35, max = hi + span * 0.35;
-    var pos = function (v) { return Math.max(0, Math.min(100, (v - min) / (max - min) * 100)); };
+    var pos = function (x) { return Math.max(0, Math.min(100, (x - min) / (max - min) * 100)); };
     var intra = fc.intraday ? '<u style="left:' + pos(fc.intraday.price) + '%" title="盤中價"></u>' : '';
-    var intraTxt = fc.intraday ? '<div class="muted" style="font-size:12.5px">藍色區塊＝預測範圍，深色線＝預測價，橘色線＝目前盤中價</div>' : '';
-    return '<div class="fc"><div class="name">' + s[1] + ' <span class="pill">預測 ' + md(fc.targetDate) + ' 收盤</span><span class="pill">模型 ' + (fc.model === 'B' ? '含美股' : '初步') + '</span></div>' +
-      (function () {
-        var q = DPS[s[0]], cur = fc.intraday ? fc.intraday.price : fc.base, curChg = fc.intraday ? (cur / fc.base - 1) * 100 : models[s[0]].rows[models[s[0]].rows.length - 1].ret;
-        var curLbl = fc.intraday ? '盤中價（' + updHM + ' 抓取）' : md(fc.baseDate) + ' 收盤價';
-        return '<div style="display:flex;gap:18px;flex-wrap:wrap;margin:6px 0">' +
-          '<div><div class="muted" style="font-size:13px">目前股價｜' + curLbl + '</div><div class="big ' + cls(curChg) + '">' + f(cur, q) + ' <span style="font-size:16px">' + pct(curChg) + '</span></div></div>' +
-          '<div><div class="muted" style="font-size:13px">預測 ' + md(fc.targetDate) + ' 收盤</div><div class="big ' + cls(chg) + '">' + f(fc.price, q) + ' <span style="font-size:16px">' + pct(fc.retPct) + '</span></div></div></div>' +
-          '<div class="muted" style="font-size:12.5px">漲跌都是跟 ' + md(fc.baseDate) + ' 收盤價 ' + f(fc.base, q) + ' 比較</div>';
-      })() +
-      '<div>80% 可能範圍：<b>' + f(lo, DPS[s[0]]) + ' ～ ' + f(hi, DPS[s[0]]) + '</b></div>' +
-      '<div class="bar"><i style="left:' + pos(lo) + '%;width:' + (pos(hi) - pos(lo)) + '%"></i><b style="left:' + pos(fc.price) + '%"></b>' + intra + '</div>' + intraTxt +
-      (NOTES[s[0]] ? '<div class="muted" style="font-size:12.5px;margin-top:4px">' + NOTES[s[0]] + '</div>' : '') + '<div style="margin-top:6px">上漲機率約 <b class="' + (fc.pUp >= 0.5 ? 'up' : 'down') + '">' + Math.round(fc.pUp * 100) + '%</b>　<span class="muted">（模型最近的單日誤差約 ±' + fc.sigma.toFixed(1) + '%）</span></div></div>';
+    return '<div class="fc"><div class="name">' + s[1] + '</div>' +
+      '<div style="margin:6px 0"><span class="verdict ' + v[0] + '">' + v[1] + '</span><span class="muted" style="font-size:13px">預測 ' + md(fc.targetDate) + ' 收盤｜' + (fc.model === 'B' ? '含美股' : '初步') + tip(TIP_MODEL) + '</span></div>' +
+      '<div class="pair">' +
+        '<div><div class="muted" style="font-size:13px">現在（' + now.lbl + '）</div><div class="big ' + cls(now.chg) + '">' + f(now.p, q) + ' <span style="font-size:16px">' + pct(now.chg) + '</span></div></div>' +
+        '<div><div class="muted" style="font-size:13px">模型猜收盤</div><div class="big ' + cls(fc.retPct) + '">' + f(fc.price, q) + ' <span style="font-size:16px">' + pct(fc.retPct) + '</span></div></div></div>' +
+      '<div class="muted" style="font-size:12.5px">漲跌都是跟 ' + md(fc.baseDate) + ' 收盤價 ' + f(fc.base, q) + ' 比較</div>' +
+      '<div style="margin-top:6px">80% 可能範圍' + tip(TIP_RANGE) + '：<b>' + f(lo, q) + ' ～ ' + f(hi, q) + '</b></div>' +
+      '<div class="bar"><i style="left:' + pos(lo) + '%;width:' + (pos(hi) - pos(lo)) + '%"></i><b style="left:' + pos(fc.price) + '%"></b>' + intra + '</div>' +
+      '<div class="muted" style="font-size:12px">藍色＝可能範圍，深色線＝模型猜的價' + (fc.intraday ? '，橘色線＝現在盤中價' : '') + '</div>' +
+      '<div style="margin-top:6px">上漲機率' + tip(TIP_PUP) + ' 約 <b class="' + (fc.pUp >= 0.5 ? 'up' : 'down') + '">' + Math.round(fc.pUp * 100) + '%</b>　<span class="muted" style="font-size:13px">平常一天誤差約 ±' + fc.sigma.toFixed(1) + '%</span></div>' +
+      (NOTES[s[0]] ? '<details><summary>關於這檔</summary><div class="muted">' + NOTES[s[0]] + '</div></details>' : '') + '</div>';
   }).join('');
+
+  /* ---------- 今日重點（最上面的摘要） ---------- */
+  (function () {
+    var hrs = (Date.now() - new Date(D.updated).getTime()) / 3600e3;
+    var ago = hrs < 1 ? Math.max(1, Math.round(hrs * 60)) + ' 分鐘前' : hrs < 48 ? Math.round(hrs) + ' 小時前' : Math.round(hrs / 24) + ' 天前';
+    var wd = E.twNow().getUTCDay(), old = hrs > (wd === 0 || wd === 1 ? 72 : 26);
+    $('fresh').className = 'fresh' + (old ? ' old' : '');
+    $('fresh').innerHTML = '資料更新於 ' + updHM + '（' + ago + '）' + (old ? '。資料有點舊了，' + (location.protocol === 'file:' ? '請執行「更新資料.bat」。' : '可以到「怎麼更新」看怎麼手動更新。') : '');
+    $('homeRows').innerHTML = SYMS.map(function (s) {
+      var fc = fcs[s[0]], q = DPS[s[0]], v = verdict(fc.retPct), now = nowOf(s);
+      return '<div class="row"><div class="nm">' + s[1].replace(/ (\w+)$/, '<small>$1</small>') + '</div>' +
+        '<div class="now ' + cls(now.chg) + '">' + f(now.p, q) + '<small>' + pct(now.chg) + '・' + now.lbl + '</small></div>' +
+        '<div class="say"><span class="verdict ' + v[0] + '">' + v[1] + '</span>猜收盤 <b class="' + cls(fc.retPct) + '">' + f(fc.price, q) + '（' + pct(fc.retPct, 1) + '）</b><span class="muted" style="white-space:nowrap;display:inline-block;margin-left:6px">上漲機率 ' + Math.round(fc.pUp * 100) + '%</span></div></div>';
+    }).join('') + '<p class="muted" style="font-size:12.5px;margin:4px 0 0">「猜收盤」是預測 ' + md(f0.targetDate) + ' 的收盤價，跟 ' + md(f0.baseDate) + ' 收盤比。上漲機率' + tip(TIP_PUP) + '</p>' + (f0.model === 'B' ? '' : '<p class="fresh old">美股還沒收盤，這是「初步預測」，明天早上 6 點後會比較準。</p>');
+  })();
   $('fccWrap').innerHTML = SYMS.map(function (s, i) { return '<div id="fcc' + i + '"></div>'; }).join('');
   if (SHORT.length) $('fcnote').insertAdjacentHTML('beforeend', '<br>以下股票資料太少（上市不到約 3 個月），暫時無法預測：' + SHORT.join('、'));
   SYMS.forEach(function (s, i) {
@@ -110,7 +129,7 @@
     function nextDiv(sym) { return (D.upcoming || []).filter(function (u) { return u[1] === sym && u[0] > todayTw; })[0]; }
     function money(n) { return (n > 0 ? '+' : '') + f(n, 0); }
     function render() {
-      var tot = { cost: 0, val: 0, pl: 0, net: 0, fc: 0, div: 0 };
+      var tot = { cost: 0, val: 0, pl: 0, net: 0, fc: 0, div: 0 }, cards = '';
       var h = '<thead><tr><th>標的</th><th>買進日</th><th>買進價</th><th>股數</th><th>成本（含手續費）</th><th>現價</th><th>市值</th><th>帳面損益</th><th>報酬率</th><th>已領配息（估）</th><th>含息損益</th><th>賣出實拿損益</th><th>預測收盤價下的損益</th><th></th></tr></thead><tbody>';
       holds.forEach(function (x, i) {
         if (!fcs[x.sym]) { h += '<tr><td>' + x.sym + '</td><td colspan="12" class="muted">這檔已不在自選清單或資料不足，無法計算</td><td><button data-del="' + i + '">刪除</button></td></tr>'; return; }
@@ -121,10 +140,23 @@
         var fval = fcs[x.sym].price * x.qty, fpl = fval - cost;
         var dv = divReceived(x), nextDv = nextDiv(x.sym);
         tot.cost += cost; tot.val += val; tot.pl += pl; tot.net += net; tot.fc += fpl; tot.div += dv.sum;
+        cards += '<div class="hcard"><div class="top"><b>' + name + '</b><span class="pl ' + cls(pl) + '">' + money(pl) + ' 元</span></div><div class="top muted" style="font-size:13.5px"><span>' + f(x.qty, 0) + ' 股 × 買進 ' + f(x.price, 2) + '</span><span class="' + cls(pl) + '">' + pct(pl / cost * 100) + '</span></div><dl>' +
+          '<dt>現價（' + np.t + '）</dt><dd>' + f(np.p, q) + '</dd><dt>成本（含手續費 ' + f(buyFee, 0) + '）</dt><dd>' + f(cost, 0) + '</dd><dt>現在市值</dt><dd>' + f(val, 0) + '</dd>' +
+          (x.date ? '<dt>已領配息（估，' + dv.n + ' 次）</dt><dd>' + f(dv.sum, 0) + '</dd><dt>含息損益</dt><dd class="' + cls(pl + dv.sum) + '">' + money(pl + dv.sum) + '</dd>' : '') +
+          (nextDv ? '<dt>下次除息</dt><dd>' + md(nextDv[0]) + (nextDv[3] ? '，約 ' + f(nextDv[3] * x.qty, 0) + ' 元' : '') + '</dd>' : '') +
+          '<dt>現在全賣實拿' + tip('<b>賣出實拿損益</b>：如果現在全部賣掉，再扣掉賣出手續費和證交稅（股票 0.3%、ETF 0.1%）後，實際賺賠多少。') + '</dt><dd class="' + cls(net) + '">' + money(net) + '</dd>' +
+          '<dt>照模型猜的收盤</dt><dd class="' + cls(fpl) + '">' + money(fpl) + '</dd></dl>' +
+          (x.date ? '' : '<div class="muted" style="font-size:12.5px;margin-top:4px">沒填買進日期，所以不會算配息。</div>') +
+          '<button class="btn" data-del="' + i + '">刪除這筆</button></div>';
         h += '<tr><td>' + name + '</td><td>' + (x.date || '—') + '</td><td>' + f(x.price, 2) + '</td><td>' + f(x.qty, 0) + '</td><td>' + f(cost, 0) + '<br><small class="muted">手續費 ' + f(buyFee, 0) + (x.fee != null && x.fee !== '' ? '（實際）' : '（估算）') + '</small></td><td>' + f(np.p, q) + '<br><small class="muted">' + np.t + '</small></td><td>' + f(val, 0) + '</td><td class="' + cls(pl) + '">' + money(pl) + '</td><td class="' + cls(pl) + '">' + pct(pl / cost * 100) + '</td><td>' + (x.date ? f(dv.sum, 0) + '<br><small class="muted">' + dv.n + ' 次</small>' : '<small class="muted">填買進日才會算</small>') + (nextDv ? '<br><small class="muted">' + md(nextDv[0]) + ' 除息' + (nextDv[3] ? '，每股 ' + nextDv[3] + ' 元，約 ' + f(nextDv[3] * x.qty, 0) + ' 元' : '') + '</small>' : '') + '</td><td class="' + cls(pl + dv.sum) + '">' + money(pl + dv.sum) + '</td><td class="' + cls(net) + '">' + money(net) + '</td><td class="' + cls(fpl) + '">' + money(fpl) + '<br><small class="muted">' + md(fcs[x.sym].targetDate) + ' 預測價 ' + f(fcs[x.sym].price, q) + '</small></td><td><button data-del="' + i + '">刪除</button></td></tr>';
       });
       if (!holds.length) h += '<tr><td colspan="14" class="muted" style="text-align:center">還沒有持股，從上面輸入後按「加入」。</td></tr>';
       $('holdTable').innerHTML = h + '</tbody>';
+      $('addBox').open = !holds.length;
+      $('holdCards').innerHTML = cards || '<p class="muted" style="text-align:center">還沒有持股，從上面輸入後按「加入」。</p>';
+      $('homeHold').innerHTML = holds.length ? '<div class="muted" style="font-size:13.5px">我的持股（' + holds.length + ' 筆）帳面損益' + tip('<b>帳面損益</b>：用現在的價格算，股票現在值多少錢，減掉當初買進花的錢（含手續費）。還沒賣掉之前都只是「帳面上」的。') + '</div><div class="pl ' + cls(tot.pl) + '">' + money(tot.pl) + ' 元 <span style="font-size:16px">' + pct(tot.pl / tot.cost * 100) + '</span></div>' +
+        '<div class="muted" style="font-size:13.5px">' + (tot.div ? '含已領配息 ' + money(tot.pl + tot.div) + ' 元｜' : '') + '如果照模型猜的收盤：' + '<span class="' + cls(tot.fc) + '">' + money(tot.fc) + ' 元</span></div><a href="#mine" style="font-size:14px">看每一檔明細 →</a>'
+        : '<div style="font-size:14.5px">還沒輸入持股。<a href="#mine">輸入你買的股票</a>，這裡就會顯示你現在賺多少、賠多少。</div>';
       $('holdSum').innerHTML = holds.length ? (
         '<div><span class="muted">總成本</span><b>' + f(tot.cost, 0) + ' 元</b></div>' +
         '<div><span class="muted">總市值</span><b>' + f(tot.val, 0) + ' 元</b></div>' +
@@ -136,11 +168,12 @@
     }
     $('hAdd').onclick = function () {
       var p = parseFloat($('hPrice').value), q = parseInt($('hQty').value, 10);
-      if (!(p > 0) || !(q > 0)) { alert('請填入買進價和股數（都要大於 0）'); return; }
+      if (!(p > 0) || !(q > 0)) { $('formMsg').textContent = '請填入買進價和股數（都要大於 0）'; return; }
+      $('formMsg').textContent = '';
       var fv = $('hFee').value; holds.push({ sym: $('hSym').value, price: p, qty: q, date: $('hDate').value || '', fee: fv === '' ? null : +fv });
       $('hPrice').value = ''; $('hQty').value = ''; $('hFee').value = ''; save(); render();
     };
-    $('holdTable').onclick = function (e) { var i = e.target.getAttribute('data-del'); if (i != null) { holds.splice(+i, 1); save(); render(); } };
+    $('holdTable').onclick = $('holdCards').onclick = function (e) { var i = e.target.getAttribute('data-del'); if (i != null && confirm('確定刪除這筆持股？')) { holds.splice(+i, 1); save(); render(); } };
     ['feeRate', 'feeDisc', 'feeMin'].forEach(function (id) { $(id).onchange = function () { save(); render(); }; });
     render();
   })();
@@ -376,5 +409,34 @@
     $('scanNote').innerHTML = '掃描範圍：上市成交金額最大的 ' + st.filter(function (s) { return s.type === 'S'; }).length + ' 檔股票和 ' + st.filter(function (s) { return s.type === 'E'; }).length + ' 檔 ETF（上櫃股票不在範圍內）。資料日期 ' + S.asof + '，掃描時間 ' + E.twNow(S.updated).toISOString().slice(0, 16).replace('T', ' ') + '。要更新請執行 <code>掃描上漲趨勢.bat</code>。';
     render('S');
     $('scanTabs').onclick = function (e) { var t = e.target.getAttribute('data-t'); if (!t) return; [].forEach.call(this.children, function (b) { b.className = b === e.target ? 'on' : ''; }); render(t); };
+  })();
+  /* ---------- 收合區塊、底部選單、說明小視窗 ---------- */
+  (function () {
+    var OK = 'tw_open_v1', opened = {};
+    try { opened = JSON.parse(localStorage.getItem(OK) || '{}'); } catch (e) {}
+    function resizeCharts(sec) { if (typeof Chart === 'undefined') return; [].forEach.call(sec.querySelectorAll('canvas'), function (c) { var ch = Chart.getChart(c); if (ch) ch.resize(); }); }
+    function setOpen(sec, on) { sec.classList.toggle('open', on); opened[sec.id] = on; try { localStorage.setItem(OK, JSON.stringify(opened)); } catch (e) {} if (on) resizeCharts(sec); }
+    [].forEach.call(document.querySelectorAll('section.fold'), function (sec) {
+      if (opened[sec.id]) sec.classList.add('open');
+      var h = sec.querySelector('h2'); h.setAttribute('role', 'button'); h.tabIndex = 0;
+      h.onclick = function () { setOpen(sec, !sec.classList.contains('open')); };
+      h.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h.onclick(); } };
+    });
+    function openTarget(id) { var sec = document.getElementById(id); if (sec && sec.classList.contains('fold') && !sec.classList.contains('open')) setOpen(sec, true); }
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest('a[href^="#"]'); if (a) { var id = a.getAttribute('href').slice(1); openTarget(id); var el = document.getElementById(id); if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); history.replaceState(null, '', '#' + id); } }
+      var t = e.target.closest('[data-tip]'), box = $('tipbox');
+      if (t) { e.preventDefault(); e.stopPropagation(); box.innerHTML = t.getAttribute('data-tip') + '<small>點任何地方關閉</small>'; box.classList.add('on'); }
+      else if (box.classList.contains('on')) box.classList.remove('on');
+    }, true);
+    if (location.hash) { openTarget(location.hash.slice(1)); var el = document.getElementById(location.hash.slice(1)); if (el) setTimeout(function () { el.scrollIntoView(); }, 50); }
+    // 底部選單：標示目前在哪一區
+    var links = [].slice.call(document.querySelectorAll('#bnav a')), ids = ['home', 'forecast', 'mine', 'div', 'more'];
+    function mark() {
+      var y = window.innerHeight * 0.35, cur = 'home';
+      ids.forEach(function (id) { var el = document.getElementById(id); if (el && el.getBoundingClientRect().top < y) cur = id; });
+      links.forEach(function (l) { l.classList.toggle('on', l.getAttribute('href') === '#' + cur); });
+    }
+    window.addEventListener('scroll', mark, { passive: true }); mark();
   })();
 })();
