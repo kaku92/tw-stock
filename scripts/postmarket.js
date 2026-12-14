@@ -184,7 +184,7 @@ function analyze() {
     let mode = true, bt = b;
     if (a.all && b.all && a.all.n >= 40 && a.all.mae < bt.all.mae * 0.99) { mode = false; bt = a; }
     if (c.all && b.all && c.all.n >= 40 && c.all.mae < bt.all.mae * 0.99 && E.forecast(m, 'chat').sentiOn) { mode = 'chat'; bt = c; }
-    const use = mode !== true, fc = E.forecast(m, mode);
+    const use = mode !== true, fc = E.forecast(m, mode, bt);
     // 開盤前的預測才記（開盤後就鎖住，不再改）
     if (nowStr < fc.targetDate + ' 09:00') {
       const day = journal.fc[fc.targetDate] = journal.fc[fc.targetDate] || {};
