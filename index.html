@@ -71,7 +71,23 @@
   #tipbox.on{display:block} #tipbox b{color:#ffd479} #tipbox small{display:block;color:#aab8cc;margin-top:6px}
   .warn.slim{display:flex;gap:8px;align-items:flex-start}
   #home{border:2px solid #10213a}
-  #home .row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .tg{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:6px;white-space:nowrap;vertical-align:1px}
+  .tg.real{background:#10213a;color:#fff} .tg.live{background:#e8710a;color:#fff} .tg.pred{background:#f3edff;color:#6a3fc8;border:1px dashed #8f6ad8}
+  .status{background:#f6f8fb;border-radius:10px;padding:10px 12px;font-size:14px;margin:4px 0 6px;line-height:1.65}
+  .pair2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 0}
+  .vbox{border-radius:10px;padding:8px 10px;min-width:0}
+  .vbox.real{background:#f1f3f6;border:2px solid #10213a}
+  .vbox.live{background:#fff5ec;border:2px solid #e8710a}
+  .vbox.pred{background:#faf7ff;border:2px dashed #a685e2}
+  .vbox .lbl{font-size:12.5px;color:var(--ink2);margin-top:3px}
+  .vbox .val{font-size:26px;font-weight:700;line-height:1.2}
+  .vbox.pred .val{font-style:italic}
+  .vbox .chg{font-size:14px;font-weight:600}
+  .vbox .verdict{font-size:12px;padding:0 7px}
+  .pair2.sm .val{font-size:21px}
+  .check{margin-top:6px;font-size:13.5px;background:#fffbe8;border-radius:8px;padding:6px 10px}
+  .ok{color:#0a7a2a} .bad{color:#b3261e}
+  #home .row{display:block;padding:12px 0;border-bottom:1px solid var(--line)}
   #home .row:last-child{border-bottom:0}
   #home .nm{font-weight:700;font-size:16px} #home .nm small{font-weight:400;color:var(--ink2);font-size:12.5px;margin-left:4px}
   #home .now{text-align:right;font-weight:700;font-size:17px} #home .now small{display:block;font-size:13px;font-weight:600}
@@ -148,7 +164,7 @@
   #post .q{font-size:13px;color:var(--ink2);margin:2px 0;padding-left:10px;border-left:3px solid var(--line)}
   #post .lesson li{margin:6px 0}
   #post .ptrow{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;border-bottom:1px solid var(--line);padding:8px 0}
-  #post .ptrow .nm{min-width:120px;font-weight:600}
+  #post .ptrow .nm{flex-basis:100%;font-weight:700}
   .moodbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:#eceff3;margin:6px 0;max-width:420px}
   .moodbar i{display:block;height:100%}
   .homepost{margin:10px 0 0;padding:8px 12px;background:#f5f8fc;border-radius:8px;font-size:14px}
@@ -172,6 +188,7 @@
   <section id="home">
     <h2>今日重點</h2>
     <p class="fresh" id="fresh"></p>
+    <div class="status" id="status"></div>
     <div id="homeRows"></div>
     <div class="homepost" id="homePost" hidden></div>
     <div class="holdbox" id="homeHold"></div>
