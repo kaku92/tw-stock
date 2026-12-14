@@ -85,6 +85,9 @@
     // 新聞／PTT 情緒：把每則的發布時間對應到「它能影響的那個交易日」（開盤前看得到的才算）
     var senti = mapSentiment(data.sentiment, tgt.dates);
     rows.forEach(function (r) { var x = senti[r.date]; r.news = x && x.news ? x.news.score : null; r.ptt = x && x.ptt ? x.ptt.score : null; r.senti = x || null; });
+    // PTT「盤後閒聊」推文情緒（由 GitHub 自動更新整理，見 scripts/postmarket.js）：收盤後到隔天開盤前的留言 → 影響下一個交易日
+    var chat = mapChat(data.crowd, tgt.dates);
+    rows.forEach(function (r) { r.chat = chat[r.date] != null ? chat[r.date] : null; });
     // 下一個要預測的交易日：最後一個完整台股交易日之後
     var lastTw = dates[dates.length - 1];
     var usAfter = sox.dates.filter(function (d) { return d >= lastTw && usComplete(d); });
@@ -99,6 +102,7 @@
       x: { sox: usRet(sox), ndx: usRet(ndx), vix: usLvl(vix), tnx: usLvl(tnx) * 100, lagRet: lastRow.ret, lagFlow: lastRow.flow, mom5: (function () { var s = 0; for (var k = 0; k < 5; k++) s += rows[rows.length - 1 - k].ret; return s; })() },
       intraday: intraday
     };
+    next.x.chat = chat[next.targetDate] != null ? chat[next.targetDate] : null;
     var sx = senti[next.targetDate]; next.x.news = sx && sx.news ? sx.news.score : null; next.x.ptt = sx && sx.ptt ? sx.ptt.score : null; next.senti = sx || null;
     return { rows: rows, next: next, sym: targetSym };
   }
@@ -115,12 +119,19 @@
     Object.keys(out).forEach(function (t) { ['news', 'ptt'].forEach(function (k) { var a = out[t][k]; if (a) { a.score = sentScore(a); a.top.sort(function (x, y) { return Math.abs(y[1]) - Math.abs(x[1]);}); } }); });
     return out;
   }
+  function mapChat(C, twDates) {
+    var out = {}; if (!C) return out;
+    var cal = twDates.slice(), last = cal[cal.length - 1];
+    for (var k = 0; k < 15; k++) { last = nextBizDay(last); cal.push(last); }
+    Object.keys(C).forEach(function (d) { var i = bisectLeft(cal, d); if (cal[i] === d) i++; var t = cal[i]; if (t && C[d] != null) out[t] = C[d]; });
+    return out;
+  }
   function nextBizDay(d) { var x = new Date(d + 'T00:00:00Z'); do { x = new Date(x.getTime() + 864e5); } while (x.getUTCDay() === 0 || x.getUTCDay() === 6); return x.toISOString().slice(0, 10); }
 
   /* ---------- 預測模型 ---------- */
-  var FEATS_B = ['sox', 'ndx', 'vix', 'tnx', 'lagRet', 'lagFlow', 'mom5', 'news', 'ptt'];   // 美股已收盤
-  var FEATS_A = ['lagRet', 'lagFlow', 'mom5', 'news', 'ptt'];                               // 美股尚未收盤
-  var NAMES = { sox: '昨晚費城半導體', ndx: '昨晚那斯達克', vix: 'VIX 恐慌指數變化', tnx: '美國10年債殖利率變化', lagRet: '前一天台股漲跌', lagFlow: '前一天外資買賣超', mom5: '近5日累積漲跌', news: '新聞情緒（開盤前）', ptt: 'PTT 股票板情緒', fx: '新台幣匯率變化', flow: '當天外資買賣超' };
+  var FEATS_B = ['sox', 'ndx', 'vix', 'tnx', 'lagRet', 'lagFlow', 'mom5', 'news', 'ptt', 'chat'];   // 美股已收盤
+  var FEATS_A = ['lagRet', 'lagFlow', 'mom5', 'news', 'ptt', 'chat'];                               // 美股尚未收盤
+  var NAMES = { sox: '昨晚費城半導體', ndx: '昨晚那斯達克', vix: 'VIX 恐慌指數變化', tnx: '美國10年債殖利率變化', lagRet: '前一天台股漲跌', lagFlow: '前一天外資買賣超', mom5: '近5日累積漲跌', news: '新聞情緒（開盤前）', ptt: 'PTT 股票板情緒', chat: 'PTT 盤後閒聊情緒', fx: '新台幣匯率變化', flow: '當天外資買賣超' };
   function usable(row, feats) { return feats.every(function (f) { return row[f] != null && isFinite(row[f]); }); }
   function fit(rows, feats, end) {
     var X = [], y = [];
@@ -132,9 +143,10 @@
   var USE_SENTI = true;
   function chooseFeats(rows, end, wantUS, noSenti) {
     var base = wantUS ? FEATS_B : FEATS_A;
-    ['lagFlow', 'news', 'ptt'].forEach(function (f) {
+    ['lagFlow', 'news', 'ptt', 'chat'].forEach(function (f) {
       var cnt = 0; for (var i = Math.max(0, end - WINDOW); i < end; i++) if (rows[i][f] != null) cnt++;
-      if (cnt < 120 || ((noSenti || !USE_SENTI) && (f === 'news' || f === 'ptt'))) base = base.filter(function (g) { return g !== f; });
+      // noSenti：true＝不用任何情緒；'chat'＝只用 PTT 盤後閒聊
+      if (cnt < 120 || ((noSenti === true || !USE_SENTI) && (f === 'news' || f === 'ptt' || f === 'chat')) || (noSenti === 'chat' && (f === 'news' || f === 'ptt'))) base = base.filter(function (g) { return g !== f; });
     });
     return base;
   }
@@ -143,7 +155,7 @@
     var m = rows.length ? fit(rows, feats, rows.length) : null;
     if (!m) return null; // 資料太少（少於約 60 個交易日）
     var x = feats.map(function (f) { var v = nx.x[f]; return v == null ? m.mu[feats.indexOf(f)] : v; });
-    var sentiOn = feats.indexOf('news') >= 0 || feats.indexOf('ptt') >= 0;
+    var sentiOn = feats.indexOf('news') >= 0 || feats.indexOf('ptt') >= 0 || feats.indexOf('chat') >= 0;
     var mu = predictRow(m.coef, m.icpt, x), sig = m.sigma;
     var contrib = feats.map(function (f, j) { return { key: f, name: NAMES[f], value: nx.x[f], effect: m.coef[j] * (x[j] - m.mu[j]) }; });
     contrib.sort(function (a, b) { return Math.abs(b.effect) - Math.abs(a.effect); });
@@ -195,6 +207,6 @@
     return { days: days, coef: m.coef, r2: 1 - sse / sst, names: ATTR_NAMES, keys: ATTR, single: single, n: rows.length, from: rows[0].date, to: rows[rows.length - 1].date };
   }
 
-  root.TWEngine = { mapSentiment: mapSentiment, build: build, forecast: forecast, backtest: backtest, attribution: attribution, NAMES: NAMES, ATTR_NAMES: ATTR_NAMES, twNow: twNow };
+  root.TWEngine = { mapSentiment: mapSentiment, mapChat: mapChat, nextBizDay: nextBizDay, build: build, forecast: forecast, backtest: backtest, attribution: attribution, NAMES: NAMES, ATTR_NAMES: ATTR_NAMES, twNow: twNow };
   if (typeof module !== 'undefined') module.exports = root.TWEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

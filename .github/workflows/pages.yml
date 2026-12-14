@@ -29,7 +29,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -r index.html js data .nojekyll _site/
-          rm -f _site/data/flows.json _site/data/sentiment.json
+          rm -f _site/data/flows.json _site/data/sentiment.json _site/data/crowd.json _site/data/journal.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

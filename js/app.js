@@ -7,6 +7,8 @@
   if (!hasChart) $('loaderr').innerHTML = '<div class="err">圖表元件沒有載入（可能沒連網）。文字和表格仍可使用。</div>';
   var WATCH = D.watch || [['2330.TW', '台積電'], ['0050.TW', '元大台灣50'], ['00406A.TW', '中信台灣收益成長']];
   var SYMS = [['^TWII', '加權指數']].concat(WATCH.filter(function (w) { return D.prices[w[0]]; }).map(function (w) { return [w[0], (w[1] ? w[1] + ' ' : '') + w[0].replace(/\.TWO?$/, '')]; }));
+  var PM = window.POSTMARKET || null;
+  if (PM && PM.crowd) D.crowd = PM.crowd; // PTT 盤後閒聊情緒（模型會自己判斷要不要用）
   var DPS = { '^TWII': 0 };
   SYMS.forEach(function (x) { if (x[0] === '^TWII') return; var p = D.prices[x[0]], last = p[p.length - 1][2]; DPS[x[0]] = last >= 500 ? 0 : 2; });
   var NOTES = { '0050.TW': '追蹤台灣市值前 50 大公司，台積電占很大比重，走勢跟加權指數很像。', '00406A.TW': '主動式 ETF，2026/6 才上市（資料較少，預測較不穩）。每月配息，除息那天股價會少掉配息金額，那不是虧損；這裡的漲跌都用「還原配息」後計算。' };
@@ -26,11 +28,15 @@
   SYMS = SYMS.filter(function (s) {
     var m = models[s[0]] = E.build(D, s[0]);
     if (!E.forecast(m)) { SHORT.push(s[1]); return false; }
-    var a = E.backtest(m), b = E.backtest(m, null, true);
-    var use = !!(a.all && b.all && a.all.n >= 40 && a.all.mae < b.all.mae);
-    SENTI[s[0]] = { use: use, withS: a, noS: b };
-    bts[s[0]] = use ? a : b;
-    fcs[s[0]] = E.forecast(m, !use);
+    var a = E.backtest(m), b = E.backtest(m, null, true), c = E.backtest(m, null, 'chat');
+    // 三種都回測：不用情緒／全部情緒／只用 PTT 盤後閒聊，誤差最小的就用
+    var mode = true, best = b;
+    if (a.all && b.all && a.all.n >= 40 && a.all.mae < best.all.mae * 0.99) { mode = false; best = a; }
+    if (c.all && b.all && c.all.n >= 40 && c.all.mae < best.all.mae * 0.99 && E.forecast(m, 'chat').sentiOn) { mode = 'chat'; best = c; }
+    var use = mode !== true;
+    SENTI[s[0]] = { use: use, mode: mode, withS: a, noS: b, chat: c };
+    bts[s[0]] = best;
+    fcs[s[0]] = E.forecast(m, mode);
     return true;
   });
 
@@ -268,7 +274,7 @@
     var nx = fc.senti;
     $('sentiNext').innerHTML = '<h3>影響「' + md(fc.targetDate) + '」預測的新聞與討論</h3><div class="grid"><div class="fc"><b>鉅亨網新聞（開盤前）</b>　分數 ' + sc(nx && nx.news ? nx.news.score : null) + '　<span class="muted">' + (nx && nx.news ? nx.news.n + ' 則，利多 ' + nx.news.bull + '／利空 ' + nx.news.bear : '尚無') + '</span>' + tops(nx && nx.news, 6) + '</div>' +
       '<div class="fc"><b>PTT 股票板</b>　分數 ' + sc(nx && nx.ptt ? nx.ptt.score : null) + '　<span class="muted">' + (nx && nx.ptt ? nx.ptt.n + ' 篇' : '尚無（PTT 算到隔一個交易日）') + '</span>' + tops(nx && nx.ptt, 6, true) + '</div></div>' +
-      '<p class="sub">' + (fc.sentiOn ? '這次預測有用到情緒分數（影響大小請看上方「今日預測」的因素拆解）。' : '<b>目前預測沒有使用情緒分數</b>：回測顯示加了反而沒有比較準（見下方比較）。每次更新都會重新比較，等到哪天加了比較準，就會自動開始使用。') + '</p>' + '<p class="sub">各股票目前是否使用情緒：' + SYMS.map(function (x) { var z = SENTI[x[0]]; return x[1] + (z && z.use ? ' ✔ 使用' : ' ✘ 不使用'); }).join('、') + '</p>';
+      '<p class="sub">' + (fc.sentiOn ? '這次預測有用到情緒分數（影響大小請看上方「今日預測」的因素拆解）。' : '<b>目前預測沒有使用情緒分數</b>：回測顯示加了沒有明顯比較準（見下方比較）。每次更新都會重新比較（新聞、PTT 標題、PTT 盤後閒聊），等到哪天加了誤差明顯變小，就會自動開始使用。') + '</p>' + '<p class="sub">各股票目前是否使用情緒：' + SYMS.map(function (x) { var z = SENTI[x[0]]; return x[1] + (z && z.use ? (z.mode === 'chat' ? ' ✔ 只用盤後閒聊' : ' ✔ 使用') : ' ✘ 不使用'); }).join('、') + '</p>';
     var withS = SENTI['^TWII'].withS, noS = SENTI['^TWII'].noS;
     function k(t, a, b, unit, better) { var d = a - b; return '<div><span class="muted">' + t + '</span><b>' + a.toFixed(unit === '%' ? 0 : 0) + unit + '</b><span class="muted" style="font-size:12px">沒加情緒：' + b.toFixed(0) + unit + '（' + (Math.abs(d) < 0.5 ? '差不多' : (better(d) ? '較好' : '較差')) + '）</span></div>'; }
     if (withS.all && noS.all) {
@@ -410,6 +416,67 @@
     render('S');
     $('scanTabs').onclick = function (e) { var t = e.target.getAttribute('data-t'); if (!t) return; [].forEach.call(this.children, function (b) { b.className = b === e.target ? 'on' : ''; }); render(t); };
   })();
+
+  /* ---------- 盤後分析（GitHub 每天收盤後自動整理，見 scripts/postmarket.js） ---------- */
+  (function () {
+    var T = window.TWDiscuss;
+    function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    if (!PM || !T) { $('postToday').innerHTML = '<p class="muted">' + (location.protocol === 'file:' ? '盤後分析由網路版（GitHub）每天自動整理，電腦版沒有這一區。請到網路版看。' : '盤後分析資料還沒產生，下一次自動更新後就會出現。') + '</p>'; return; }
+    var WD = '日一二三四五六', dt = new Date(PM.date + 'T00:00:00Z');
+    $('postTitle').textContent = md(PM.date) + '（' + WD[dt.getUTCDay()] + '）盤後分析';
+    var RN = function (k) { return (T.byKey[k] || { name: k }).name; };
+    var DN = { sox: '美股半導體（費半）', vix: '市場恐慌（VIX）', tnx: '美債利率', fx: '新台幣匯率', flow: '外資買賣超', other: '其他（台灣消息、政策、個股）' };
+    // 各檔表現 vs 模型
+    $('postToday').innerHTML = PM.today.map(function (x) {
+      var q = DPS[x.sym] == null ? 2 : DPS[x.sym], p = x.pred, nm = (SYMS.filter(function (s) { return s[0] === x.sym; })[0] || [0, x.name])[1];
+      var res = p ? '模型' + (p.src === 'live' ? '開盤前' : '') + '猜 <b class="' + cls(p.ret) + '">' + pct(p.ret, 1) + '</b>　' + (p.hit ? '✅ 方向對' : '❌ 方向錯') + (p.inBand ? '' : '・<span class="muted">超出範圍</span>') : '<span class="muted">沒有預測紀錄</span>';
+      return '<div class="ptrow"><span class="nm">' + esc(nm) + '</span><span class="' + cls(x.ret) + '">收 ' + f(x.close, q) + '（' + pct(x.ret) + '）</span><span>' + res + '</span></div>';
+    }).join('') + (PM.today.some(function (x) { return x.pred && x.pred.src !== 'live'; }) ? '<p class="muted" style="font-size:12.5px">沒寫「開盤前」的是用當時資料重算的結果；從現在起每天開盤前的預測都會存在 GitHub，收盤後自動對答案。</p>' : '');
+    // 數據拆解
+    var parts = PM.attrTop || [], mx = Math.max.apply(null, parts.map(function (p) { return Math.abs(p[1]); }).concat([0.3]));
+    $('postWhy').innerHTML = parts.length ? '<div class="contrib">' + parts.map(function (p) {
+      var w = Math.abs(p[1]) / mx * 50, c = p[1] > 0 ? 'var(--up)' : 'var(--down)';
+      return '<span>' + DN[p[0]] + '</span><div class="track"><span class="mid"></span><i style="background:' + c + ';' + (p[1] > 0 ? 'left:50%' : 'right:50%') + ';width:' + w + '%"></i></div><span class="' + cls(p[1]) + '">' + pct(p[1]) + '</span>';
+    }).join('') + '</div><p class="sub" style="margin-top:6px">用過去一年的資料估計「每個因素平常會讓台股動多少」，再套到今天的數字。「其他」＝這些數字解釋不了的部分。</p>' : '<p class="muted">資料不足。</p>';
+    // 大家怎麼說
+    var t = PM.talk || {}, h = '';
+    function moodBar(o) { var tot = Math.max(1, o.bull + o.bear); return '<div class="moodbar"><i style="width:' + (o.bull / tot * 100) + '%;background:var(--up)"></i><i style="width:' + (o.bear / tot * 100) + '%;background:var(--down)"></i></div>'; }
+    function moodWord(s) { return s > 0.15 ? '<b class="up">偏樂觀</b>' : s < -0.15 ? '<b class="down">偏悲觀</b>' : '<b>多空差不多</b>'; }
+    function tags(r, n) { return '<div class="tags">' + T.topReasons(r, n || 4).map(function (k) { return '<span>' + RN(k) + ' ×' + r[k] + '</span>'; }).join('') + '</div>'; }
+    if (t.chat) {
+      var c = t.chat;
+      h += '<p><b>PTT 股票板「盤後閒聊」</b>：' + f(c.n) + ' 則留言，' + moodWord(c.score) + '（偏多 ' + c.bull + '、偏空 ' + c.bear + '，其餘看不出來）' + (c.href ? ' <a href="https://www.ptt.cc' + esc(c.href) + '" target="_blank" rel="noopener">看原文</a>' : '') + '</p>' + moodBar(c) + '<p class="sub" style="margin:4px 0">大家提到的原因：</p>' + tags(c.reasons);
+      var qs = (c.quotes.bull || []).map(function (x) { return '<div class="q"><span class="up">▲</span> ' + esc(x) + '</div>'; }).concat((c.quotes.bear || []).map(function (x) { return '<div class="q"><span class="down">▼</span> ' + esc(x) + '</div>'; }));
+      if (qs.length) h += '<p class="sub" style="margin:8px 0 2px">留言舉例：</p>' + qs.join('');
+    } else h += '<p class="muted">今天的 PTT 盤後閒聊還沒抓到（通常下午 2 點後才有）。</p>';
+    if (t.posts && t.posts.length) h += '<p style="margin-top:12px"><b>當天 PTT 熱門文章</b></p>' + t.posts.map(function (p) {
+      return '<div class="q" style="color:inherit"><a href="https://www.ptt.cc' + esc(p.href) + '" target="_blank" rel="noopener">' + esc(p.t) + '</a> <span class="muted">（推 ' + (p.push >= 100 ? '爆' : p.push) + '，留言' + moodWord(p.score).replace(/<[^>]+>/g, '') + '）</span>' + tags(p.reasons, 3) + '</div>';
+    }).join('');
+    if (t.news) h += '<p style="margin-top:12px"><b>鉅亨網台股新聞</b>：' + t.news.n + ' 則標題，偏多 ' + t.news.bull + '、偏空 ' + t.news.bear + '</p>' + tags(t.news.reasons) + (t.news.top || []).slice(0, 4).map(function (x) { return '<div class="q"><span class="' + cls(x[1]) + '">' + (x[1] > 0 ? '▲' : '▼') + '</span> ' + esc(x[0]) + '</div>'; }).join('');
+    if (t.threads) h += '<p style="margin-top:12px"><b>Threads</b>：' + t.threads.n + ' 則貼文，' + moodWord(t.threads.score) + '</p>' + tags(t.threads.reasons);
+    else h += '<p class="muted" style="font-size:12.5px;margin-top:12px">Threads 沒有登入只看得到少數幾篇，不能自動整理，所以目前沒有放進來。</p>';
+    if (t.saidTop && t.saidTop.length && t.dataTop && t.dataTop.length) h += '<p class="homepost">🔍 <b>大家說的 vs 數據說的：</b>大家最常提「' + t.saidTop.map(RN).join('、') + '」；數據顯示影響最大的是「' + t.dataTop.map(function (k) { return DN[k]; }).join('、') + '」。' + (t.agree ? '兩邊一致。' : '兩邊不太一樣。') + '</p>';
+    $('postTalk').innerHTML = h;
+    $('postLessons').innerHTML = (PM.lessons || []).map(function (l) { return '<li>' + l + '</li>'; }).join('');
+    // 成績單
+    var S = PM.score || {}, k = [];
+    function kp(lbl, v, sub) { return '<div><span class="muted">' + lbl + '</span><b>' + v + '</b><span class="muted" style="font-size:12px">' + sub + '</span></div>'; }
+    function pc(x) { return x == null ? '—' : Math.round(x * 100) + '%'; }
+    if (S.backtest) k.push(kp('模型方向猜對（近 ' + S.backtest.n + ' 天回測）', pc(S.backtest.hit), '落在範圍內 ' + pc(S.backtest.band)));
+    k.push(kp('模型實戰成績', S.live && S.live.n ? pc(S.live.hit / S.live.n) : '累積中', S.live && S.live.n ? S.live.n + ' 天（開盤前記下的預測）' : '從今天開始記錄'));
+    if (S.chat) k.push(kp('盤後閒聊情緒猜隔天', S.chat.n >= 20 ? pc(S.chat.hit) : '累積中', S.chat.n + ' 天' + (S.chat.alwaysUp != null && S.chat.n >= 20 ? '・每天猜' + (S.chat.alwaysUp >= 0.5 ? '漲' : '跌') + '：' + pc(Math.max(S.chat.alwaysUp, 1 - S.chat.alwaysUp)) : '')));
+    if (S.pttTitles && S.pttTitles.n >= 20) k.push(kp('PTT 標題情緒猜隔天', pc(S.pttTitles.hit), S.pttTitles.n + ' 天・每天猜' + (S.pttTitles.alwaysUp >= 0.5 ? '漲' : '跌') + '：' + pc(Math.max(S.pttTitles.alwaysUp, 1 - S.pttTitles.alwaysUp))));
+    $('postKpi').innerHTML = k.join('');
+    $('postKpiNote').innerHTML = '判斷標準：猜對率要明顯超過「每天都猜同一個方向」才算有用。50% 左右就跟擲硬幣一樣。' + (S.chat && S.chat.corr != null ? '盤後閒聊情緒和隔天漲跌的相關係數 ' + S.chat.corr.toFixed(2) + '（0 ＝ 沒關係，±0.3 以上才算有點關係）。' : '');
+    var lift = (S.tagLift || []).filter(function (x) { return x.miss || x.ok; });
+    $('postLift').innerHTML = S.missN >= 5 ? '<p class="sub"><b>模型猜錯的日子，大家在講什麼？</b>（' + S.missN + ' 天超出範圍 vs ' + S.okN + ' 天正常）</p><div class="scroll" style="max-height:none"><table><thead><tr><th>原因</th><th>猜錯的日子</th><th>平常日子</th><th>模型有這項資料？</th></tr></thead><tbody>' + lift.map(function (x) { return '<tr><td>' + x.name + '</td><td>' + pc(x.miss) + '</td><td>' + pc(x.ok) + '</td><td>' + (x.data ? '有' : '<b>沒有</b>') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '';
+    $('postHist').innerHTML = '<thead><tr><th>日期</th><th>加權漲跌</th><th>模型開盤前猜</th><th>對錯</th><th>盤後閒聊情緒</th><th>大家在講</th></tr></thead><tbody>' + (PM.history || []).map(function (r) {
+      return '<tr><td>' + md(r[0]) + '</td><td class="' + cls(r[1]) + '">' + pct(r[1]) + '</td><td class="' + cls(r[2]) + '">' + (r[2] == null ? '—' : pct(r[2], 1)) + '</td><td>' + (r[3] == null ? '—' : r[3] ? '✅' : '❌') + '</td><td class="' + cls(r[4]) + '">' + (r[4] == null ? '—' : (r[4] > 0 ? '+' : '') + r[4].toFixed(2)) + '</td><td style="text-align:left">' + r[5].map(RN).join('、') + '</td></tr>';
+    }).join('') + '</tbody>';
+    // 首頁一行摘要
+    var t0 = PM.today.filter(function (x) { return x.sym === '^TWII'; })[0];
+    if (t0) { $('homePost').hidden = false; $('homePost').innerHTML = '📋 <b>' + md(PM.date) + ' 盤後</b>：加權指數 <span class="' + cls(t0.ret) + '">' + pct(t0.ret) + '</span>' + (t0.pred ? '，模型' + (t0.pred.hit ? '猜對' : '猜錯') + '方向' : '') + (t.chat ? '。PTT ' + moodWord(t.chat.score).replace(/<[^>]+>/g, '') + '，最常提：' + T.topReasons(t.chat.reasons, 2).map(RN).join('、') : '') + '。<a href="#post">看分析</a>'; }
+  })();
   /* ---------- 收合區塊、底部選單、說明小視窗 ---------- */
   (function () {
     var OK = 'tw_open_v1', opened = {};
@@ -431,7 +498,7 @@
     }, true);
     if (location.hash) { openTarget(location.hash.slice(1)); var el = document.getElementById(location.hash.slice(1)); if (el) setTimeout(function () { el.scrollIntoView(); }, 50); }
     // 底部選單：標示目前在哪一區
-    var links = [].slice.call(document.querySelectorAll('#bnav a')), ids = ['home', 'forecast', 'mine', 'div', 'more'];
+    var links = [].slice.call(document.querySelectorAll('#bnav a')), ids = ['home', 'forecast', 'post', 'mine', 'div', 'more'];
     function mark() {
       var y = window.innerHeight * 0.35, cur = 'home';
       ids.forEach(function (id) { var el = document.getElementById(id); if (el && el.getBoundingClientRect().top < y) cur = id; });
