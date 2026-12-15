@@ -158,6 +158,7 @@ def main():
                 log('  FAILED: %s (check the code in 我的股票.txt)' % code)
             continue
         rows = yahoo_rows(r, s)
+        off = int(r['meta'].get('gmtoffset') or 0)
         is_tw = s.endswith('.TW') or s.endswith('.TWO')
         # Yahoo's long-range answer sometimes leaves out the latest day(s): overlay a short-range answer
         r5 = get_yahoo(s, '5d', events=False)
