@@ -392,6 +392,7 @@
     <p class="sub">數字代表：昨晚費半每漲跌 1%，模型預期今天跟著漲跌幾 %。越高代表台股越「跟著美股走」。</p>
     <div class="chart sm"><canvas id="betaChart"></canvas></div>
     <h3>回測明細（最近 60 天）</h3>
+    <p class="sub">注意：表格最上面一列是<b>已經收盤的那天</b>；上方「今日預測」猜的是<b>下一個交易日</b>，是不同天，所以方向可能不一樣。另外回測每一天都假設「開盤前已經看到前一晚美股收盤」；實際上如果開盤前沒更新到，網頁上看到的會是較不準的「初步預測」，結果可能跟這裡不同（真正的實戰成績看「盤後分析」的對答案）。</p>
     <div class="scroll"><table id="btTable"></table></div>
     <h3>我的實際預測紀錄（存在這台電腦的瀏覽器裡）</h3>
     <p class="sub">每次打開網頁，會把當下的預測記下來（同一天同一種預測只記第一次），之後有收盤價就自動對答案。<button id="exportLog" class="btn">下載紀錄</button> <button id="clearLog" class="btn">清除紀錄</button></p>
@@ -406,7 +407,7 @@
     <div class="web-only">
       <p>你現在看的是<b>網路版</b>，資料由 GitHub 自動更新，電腦不用開。</p>
       <ul>
-        <li><b>自動更新時間：</b>週一到週五 早上 6～8 點、盤中每小時、收盤後 1 點 37 分起到 5 點半（台灣時間）。GitHub 的排程有時會晚或漏跑，所以一天排好幾次。</li>
+        <li><b>自動更新時間：</b>週一到週五 早上 5 點半～8 點半（開盤前多跑幾次）、盤中每小時、收盤後 1 點 37 分起到 5 點半（台灣時間）。GitHub 的排程有時會晚或漏跑，所以一天排好幾次。</li>
         <li><b>想馬上更新：</b>到 <a href="https://github.com/kaku92/tw-stock/actions/workflows/update-data.yml" target="_blank" rel="noopener">這個頁面</a>，按 <b>Run workflow</b> → 綠色 <b>Run workflow</b>，等 5～10 分鐘再重新整理網頁。</li>
         <li><b>放到手機主畫面：</b>iPhone 用 Safari 打開，按分享鍵 → 「加入主畫面」；Android 用 Chrome 打開，按右上角 ⋮ → 「加到主畫面」。之後就像 App 一樣一點就開。</li>
         <li>「我的持股」和「我的實際預測紀錄」只存在這支手機的瀏覽器裡，換手機或清除瀏覽資料會不見。</li>
