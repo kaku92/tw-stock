@@ -90,7 +90,39 @@ def get_yahoo(sym, rng='2y', events=True):
     return None
 
 
+def load_old():
+    """Previous data.js, so a bad Yahoo response never erases days we already had."""
+    try:
+        with open(os.path.join(DATA, 'data.js'), encoding='utf-8-sig') as fh:
+            t = fh.read().strip()
+        t = t[t.index('{'):].rstrip(';')
+        return json.loads(t)
+    except Exception as e:
+        log('  (no previous data.js: %s)' % e)
+        return {}
+
+
+def yahoo_rows(r, s):
+    off = int(r['meta'].get('gmtoffset') or 0)
+    q = r['indicators']['quote'][0]
+    adj = None
+    if r['indicators'].get('adjclose'):
+        adj = r['indicators']['adjclose'][0].get('adjclose')
+    is_tw = s.endswith('.TW') or s.endswith('.TWO')
+    rows = {}
+    for i, ts in enumerate(r['timestamp']):
+        c = q['close'][i]
+        if c is None:
+            continue
+        a = float(adj[i]) if (adj is not None and i < len(adj) and adj[i] is not None and is_tw) else None
+        rows[ymd(ts, off)] = [q['open'][i], float(c), a]
+    return rows
+
+
 def main():
+    old = load_old()
+    old_prices = old.get('prices') or {}
+    old_names = {w[0]: w[1] for w in (old.get('watch') or [])}
     watch = read_watch()
     series = {}
     names = {}
@@ -113,24 +145,48 @@ def main():
                 break
             time.sleep(0.5)
         if r is None:
-            log('  FAILED: %s (check the code in 我的股票.txt)' % code)
+            kept = [c for c in cands if c in old_prices]
+            if kept:
+                s = kept[0]
+                log('  FAILED this time, keeping previous data for %s' % s)
+                series[s] = {x[0]: [x[1], x[2], x[3] if len(x) > 3 else None] for x in old_prices[s]}
+                if s not in macro:
+                    watch_syms.append(s)
+                    names[s] = given or old_names.get(s, '')
+                    divs[s] = (old.get('dividends') or {}).get(s, [])
+            else:
+                log('  FAILED: %s (check the code in 我的股票.txt)' % code)
             continue
-        off = int(r['meta'].get('gmtoffset') or 0)
-        q = r['indicators']['quote'][0]
-        adj = None
-        if r['indicators'].get('adjclose'):
-            adj = r['indicators']['adjclose'][0].get('adjclose')
-        rows = {}
+        rows = yahoo_rows(r, s)
         is_tw = s.endswith('.TW') or s.endswith('.TWO')
-        for i, ts in enumerate(r['timestamp']):
-            c = q['close'][i]
-            if c is None:
-                continue
-            d = ymd(ts, off)
-            a = float(adj[i]) if (adj is not None and i < len(adj) and adj[i] is not None and is_tw) else None
-            rows[d] = [q['open'][i], float(c), a]
-            if s == '^TWII':
-                twii_dates.append(d)
+        # Yahoo's long-range answer sometimes leaves out the latest day(s): overlay a short-range answer
+        r5 = get_yahoo(s, '5d', events=False)
+        if r5 is not None:
+            for d, v in yahoo_rows(r5, s).items():
+                if d not in rows:
+                    log('  %s %s added from 5-day data' % (s, d))
+                if v[2] is None and d in rows:
+                    v[2] = rows[d][2]
+                rows[d] = v
+        # ... and never drop a day we already had in the previous data.js
+        first = min(rows) if rows else '0000'
+        for x in old_prices.get(s, []):
+            if x[0] >= first and x[0] not in rows:
+                rows[x[0]] = [x[1], x[2], x[3] if len(x) > 3 else None]
+                log('  %s %s kept from previous data' % (s, x[0]))
+        # latest quote from meta (e.g. today's bar still missing)
+        meta = r['meta']
+        try:
+            if meta.get('regularMarketTime') and meta.get('regularMarketPrice') is not None:
+                d = ymd(meta['regularMarketTime'], int(meta.get('gmtoffset') or 0))
+                if rows and d > max(rows):
+                    prev = rows[max(rows)]
+                    c = float(meta['regularMarketPrice'])
+                    a = c * prev[2] / prev[1] if (is_tw and prev[2] is not None) else None
+                    rows[d] = [None, c, a]
+                    log('  %s %s added from latest quote' % (s, d))
+        except Exception:
+            pass
         series[s] = rows
         if s not in macro:
             watch_syms.append(s)
@@ -156,7 +212,7 @@ def main():
             divs[s] = dl
             log('  %s = %s' % (s, nm))
         time.sleep(0.5)
-    twii_dates = sorted(set(twii_dates))
+    twii_dates = sorted(series.get('^TWII', {}))
     if not twii_dates:
         log('Could not download TAIEX (^TWII). Keeping the old data.')
         sys.exit(1)
@@ -428,6 +484,7 @@ def main():
             up.append('["%s","%s",%s,%s]' % (iso, codes[c], dumps(str(row[3]).strip()), cash))
     except Exception as e:
         log('  ex-dividend schedule failed:', e)
+        up = [dumps(x) for x in (old.get('upcoming') or [])]
     dj = ','.join('"%s":[%s]' % (s, ','.join('["%s",%s]' % (x[0], num(x[1])) for x in divs.get(s, []))) for s in watch_syms)
 
     js = ('window.MARKET_DATA = {"updated":"%s","watch":[%s],"prices":%s,"flows":%s,"sentiment":%s,"dividends":{%s},"upcoming":[%s]};'
