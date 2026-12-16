@@ -11,7 +11,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..'), DATA = path.join(ROOT, 'data');
-const E = require('../js/engine.js'), TD = require('../js/discuss.js');
+const E = require('../js/engine.js'), TD = require('../js/discuss.js'), CAL = require('../js/calendar.js');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 const BACKFILL_FROM = process.env.BACKFILL_FROM || '2025-10-01';   // 盤後閒聊往回補到哪一天
 const MAX_FETCH = +(process.env.MAX_FETCH || 60);                  // 每次最多補幾天（對 PTT 客氣一點）
@@ -150,6 +150,21 @@ async function updateNews(date) {
 }
 
 /* ---------------- 4. Threads（需要 Meta 開發者權杖，沒有就跳過） ---------------- */
+/* ---------------- 盤中震盪：加權指數當天最高、最低（Yahoo） ---------------- */
+async function updateIntraday() {
+  const t = await getText('https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=1mo&interval=1d');
+  if (!t) return;
+  let r; try { r = JSON.parse(t).chart.result[0]; } catch (e) { return; }
+  const q = r.indicators.quote[0], off = +(r.meta.gmtoffset || 28800);
+  journal.days = journal.days || {};
+  r.timestamp.forEach((ts, i) => {
+    if (q.close[i] == null || q.high[i] == null) return;
+    const d = new Date((ts + off) * 1000).toISOString().slice(0, 10);
+    journal.days[d] = { o: round(q.open[i], 2), h: round(q.high[i], 2), l: round(q.low[i], 2), c: round(q.close[i], 2), settle: CAL.isSettle(d) };
+  });
+  log('加權指數最高最低：', Object.keys(journal.days).length, '天');
+}
+
 async function updateThreads(date) {
   const tok = process.env.THREADS_TOKEN;
   if (!tok) { log('Threads：沒有設定 THREADS_TOKEN，跳過'); return; }
@@ -195,7 +210,11 @@ function analyze() {
       const j = (journal.fc[r.date] || {})[sym];
       if (j && j.act == null) { j.act = round(r.close, 2); j.actRet = round(r.ret, 3); j.hit = Math.sign(j.ret) === Math.sign(r.ret); j.inBand = r.close >= j.low && r.close <= j.high; }
     });
-    out[sym] = { name, m, fc, bt, a, b, c, use, mode, A: E.attribution(m) };
+        // 當天外資資料還沒出來（約 15:00 公布）→ 先用不含外資的拆解
+    const lastD = m.rows[m.rows.length - 1].date;
+    let A = E.attribution(m), noFlow = false;
+    if (!A || !A.days.some(d => d.date === lastD)) { A = E.attribution(m, ['sox', 'vix', 'tnx', 'fx']); noFlow = true; }
+    out[sym] = { name, m, fc, bt, a, b, c, use, mode, A, noFlow };
   });
   return out;
 }
@@ -234,6 +253,22 @@ function buildReport(res) {
   const saidTop = TD.topReasons(said, 3);
   const saidData = saidTop.map(k => nm[k].data).filter(Boolean);
   const agree = dataTop.length && saidTop.length ? dataTop.some(k => saidData.indexOf(k) >= 0) : null;
+
+  // 盤中震盪
+  const dd = (journal.days || {})[date], prevClose = last.prevClose;
+  let swing = null;
+  if (dd && prevClose) {
+    swing = { open: dd.o, high: dd.h, low: dd.l, close: last.close, prev: prevClose,
+      lowPct: round((dd.l / prevClose - 1) * 100, 2), highPct: round((dd.h / prevClose - 1) * 100, 2), range: round((dd.h - dd.l) / prevClose * 100, 2), settle: dd.settle };
+    swing.big = swing.range >= 3;
+    swing.reversal = (swing.lowPct <= -1.5 && last.ret > 0) || (swing.highPct >= 1.5 && last.ret < 0);
+  }
+  // 結算日 vs 平常日的盤中震幅（資料從 postmarket 開始跑後累積）
+  const dk = Object.keys(journal.days || {}).sort(), rng = { s: [], o: [] };
+  dk.forEach((d, i) => { if (!i) return; const x = journal.days[d], p = journal.days[dk[i - 1]].c; (x.settle ? rng.s : rng.o).push((x.h - x.l) / p * 100); });
+  const avg = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+  const settleStat = { n: rng.s.length, settle: round(avg(rng.s), 2), other: round(avg(rng.o), 2), nOther: rng.o.length };
+  const nextWork = E.nextBizDay(date), upcoming = CAL.upcoming(nextWork, 7);
 
   /* ---- 長期學習 ---- */
   const L = [];
@@ -288,6 +323,9 @@ function buildReport(res) {
   const dLabel = (+date.slice(5, 7)) + '/' + (+date.slice(8, 10));
   const t0 = today.filter(x => x.sym === '^TWII')[0];
   if (t0 && t0.pred) L.push(`${dLabel} 模型${t0.pred.src === 'live' ? '開盤前' : '（用當時資料重算）'}猜加權指數 ${t0.pred.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.pred.ret).toFixed(2)}%，實際 ${t0.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.ret).toFixed(2)}%：方向${t0.pred.hit ? '猜對' : '猜錯'}${t0.pred.inBand ? '，也在預測範圍內' : '，而且超出預測範圍（模型沒料到這麼大的變動）'}。`);
+  if (swing && (swing.big || swing.reversal)) L.push(`${dLabel} 盤中震盪很大：最低到 ${Math.round(swing.low).toLocaleString()} 點（${swing.lowPct}%），最高 ${Math.round(swing.high).toLocaleString()} 點（${swing.highPct > 0 ? '+' : ''}${swing.highPct}%），一天上下差了 ${swing.range}%${swing.reversal ? '，而且收盤方向跟盤中最低／最高點相反（大反轉）' : ''}。${swing.settle ? '這天是台指期結算日，大戶調整期貨部位常讓盤中急殺急拉。' : ''}模型只預測「收盤」，盤中可能先跑出預測範圍外，不要因為盤中的大跌或大漲就慌張。`);
+  if (settleStat.n >= 3) L.push(`累積紀錄：台指期結算日平均盤中震幅 ${settleStat.settle}%（${settleStat.n} 次），平常日 ${settleStat.other}%（${settleStat.nOther} 天）。${settleStat.settle > settleStat.other * 1.2 ? '結算日確實比較會震盪。' : '目前看起來結算日沒有特別比較會震盪。'}`);
+  else L.push('過去兩年的收盤資料：台指期結算日的「收盤漲跌」沒有比平常大（平均 1.1% vs 1.3%），但盤中可能比較震盪。從現在起每天記錄盤中最高最低，累積幾次結算日後會自動比較。');
   if (parts.length) {
     const o = parts.filter(p => p[0] === 'other')[0];
     if (o && Math.abs(o[1]) > Math.max(0.5, Math.abs(last.ret) * 0.4)) L.push(`這天的漲跌有一大塊（${o[1] > 0 ? '+' : ''}${o[1].toFixed(2)}%）不是美股、外資、匯率能解釋的，屬於「其他」：通常是台灣自己的消息、政策或大型股個別事件。這種日子要看新聞和討論才知道原因。`);
@@ -322,7 +360,7 @@ function buildReport(res) {
 
   return {
     generated: new Date().toISOString(), date, updated: D.updated,
-    today, attrTop: parts.map(p => [p[0], round(p[1], 3)]),
+    today, attrTop: parts.map(p => [p[0], round(p[1], 3)]), noFlow: !!T.noFlow, swing, settleStat, upcoming,
     talk: { chat: chat || null, posts, news: news || null, threads: thr || null, saidTop, dataTop, agree },
     lessons: L,
     score: { live, backtest: T.bt.last60 ? { n: T.bt.last60.n, hit: round(T.bt.last60.hit, 3), band: round(T.bt.last60.band, 3) } : null, chat: chatEval, pttTitles: pttEval, modes: Object.fromEntries(Object.keys(res).map(k => [k, res[k].mode === true ? 'none' : res[k].mode === 'chat' ? 'chat' : 'all'])), tagLift: tagLift.slice(0, 6), missN, okN, agreeRate: round(agreeRate, 3), agreeN: journal.agree.length },
@@ -338,6 +376,7 @@ function buildReport(res) {
   const hm = twNow().toISOString().slice(11, 16), intraday = hm >= '09:00' && hm < '13:35';   // 13:30 收盤
   if (intraday) log('盤中：只更新預測紀錄，不抓討論區');
   if (!intraday) try { await updateChat(); } catch (e) { log('盤後閒聊失敗：', e.message); }
+  try { await updateIntraday(); } catch (e) { log('最高最低失敗：', e.message); }
   if (!intraday) {
     try { await updatePosts(lastDate); } catch (e) { log('熱門文章失敗：', e.message); }
     try { await updateNews(lastDate); } catch (e) { log('新聞失敗：', e.message); }

@@ -263,9 +263,10 @@
   }
 
   /* ---------- 漲跌歸因：把每天的漲跌拆成各因素的貢獻 ---------- */
-  var ATTR = ['sox', 'vix', 'tnx', 'fx', 'flow'];
+  var ATTR_ALL = ['sox', 'vix', 'tnx', 'fx', 'flow'];
   var ATTR_NAMES = { sox: '美股半導體（費半）', vix: '市場恐慌（VIX）', tnx: '美債利率', fx: '新台幣匯率', flow: '外資買賣超', other: '其他（台灣消息、情緒、個股）' };
-  function attribution(model) {
+  function attribution(model, keys) {
+    var ATTR = keys || ATTR_ALL; // 外資資料（約 15:00 公布）還沒出來時，可以先不含外資來拆解
     var rows = model.rows.filter(function (r) { return usable(r, ATTR); });
     if (rows.length < 60) return null;
     var X = rows.map(function (r) { return ATTR.map(function (f) { return r[f]; }); }), y = rows.map(function (r) { return r.ret; });

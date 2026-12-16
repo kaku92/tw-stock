@@ -435,6 +435,20 @@
     $('scanTabs').onclick = function (e) { var t = e.target.getAttribute('data-t'); if (!t) return; [].forEach.call(this.children, function (b) { b.className = b === e.target ? 'on' : ''; }); render(t); };
   })();
 
+  /* ---------- 近期要注意（已知會波動比較大的日子） ---------- */
+  (function () {
+    var C = window.TWCalendar; if (!C) return;
+    var WD = '日一二三四五六', ev = C.upcoming(todayTw, 10);
+    if (!ev.length) return;
+    $('homeCal').hidden = false;
+    $('homeCal').innerHTML = '📅 <b>近期要注意</b>（這些日子股價常常波動比較大，預測範圍參考就好）' + ev.map(function (e) {
+      var d = new Date(e.date + 'T00:00:00Z');
+      return '<div style="margin-top:4px"><b>' + md(e.date) + '（' + WD[d.getUTCDay()] + '）' + (e.date === todayTw ? '今天' : '') + '</b> ' + e.title + (e.approx ? '<span class="muted">（遇假日會順延）</span>' : '') + ' ' + tip(e.why || (C.KIND[e.kind] || {}).why || '') + '</div>';
+    }).join('');
+    var tEv = C.on(f0.targetDate);
+    if (tEv.length) $('fcnote').innerHTML += ' <b>⚠️ ' + md(f0.targetDate) + ' 是' + tEv.map(function (e) { return e.title; }).join('、') + '，盤中可能大起大落，預測範圍參考就好。</b>';
+  })();
+
   /* ---------- 盤後分析（GitHub 每天收盤後自動整理，見 scripts/postmarket.js） ---------- */
   (function () {
     var T = window.TWDiscuss;
@@ -491,6 +505,10 @@
     $('postHist').innerHTML = '<thead><tr><th>日期</th><th>加權漲跌</th><th>模型開盤前猜</th><th>對錯</th><th>盤後閒聊情緒</th><th>大家在講</th></tr></thead><tbody>' + (PM.history || []).map(function (r) {
       return '<tr><td>' + md(r[0]) + '</td><td class="' + cls(r[1]) + '">' + pct(r[1]) + '</td><td class="' + cls(r[2]) + '">' + (r[2] == null ? '—' : pct(r[2], 1)) + '</td><td>' + (r[3] == null ? '—' : r[3] ? '✅' : '❌') + '</td><td class="' + cls(r[4]) + '">' + (r[4] == null ? '—' : (r[4] > 0 ? '+' : '') + r[4].toFixed(2)) + '</td><td style="text-align:left">' + r[5].map(RN).join('、') + '</td></tr>';
     }).join('') + '</tbody>';
+    // 盤中震盪
+    var sw = PM.swing;
+    if (sw) $('postSwing').innerHTML = '<p class="' + (sw.big || sw.reversal ? 'homepost calbox' : 'sub') + '">' + (sw.big || sw.reversal ? '⚡ <b>盤中震盪大</b>：' : '盤中：') + '最低 <span class="' + cls(sw.lowPct) + '">' + f(sw.low, 0) + '（' + pct(sw.lowPct) + '）</span>、最高 <span class="' + cls(sw.highPct) + '">' + f(sw.high, 0) + '（' + pct(sw.highPct) + '）</span>，一天上下差 ' + sw.range.toFixed(1) + '%' + (sw.reversal ? '，<b>收盤方向跟盤中相反（大反轉）</b>' : '') + (sw.settle ? '。這天是<b>台指期結算日</b>。' : '。') + '</p>';
+    if (PM.noFlow) $('postWhy').insertAdjacentHTML('beforeend', '<p class="sub">外資買賣超大約下午 3 點才公布，這裡先不含外資；3 點後的更新會補上。</p>');
     // 首頁一行摘要
     var t0 = PM.today.filter(function (x) { return x.sym === '^TWII'; })[0];
     if (t0) { $('homePost').hidden = false; $('homePost').innerHTML = '📋 <b>' + md(PM.date) + ' 盤後</b>：加權指數 <span class="' + cls(t0.ret) + '">' + pct(t0.ret) + '</span>' + (t0.pred ? '，模型' + (t0.pred.hit ? '猜對' : '猜錯') + '方向' : '') + (t.chat ? '。PTT ' + moodWord(t.chat.score).replace(/<[^>]+>/g, '') + '，最常提：' + T.topReasons(t.chat.reasons, 2).map(RN).join('、') : '') + '。<a href="#post">看分析</a>'; }
