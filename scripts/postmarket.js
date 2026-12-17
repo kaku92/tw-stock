@@ -323,6 +323,7 @@ function buildReport(res) {
   const dLabel = (+date.slice(5, 7)) + '/' + (+date.slice(8, 10));
   const t0 = today.filter(x => x.sym === '^TWII')[0];
   if (t0 && t0.pred) L.push(`${dLabel} 模型${t0.pred.src === 'live' ? '開盤前' : '（用當時資料重算）'}猜加權指數 ${t0.pred.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.pred.ret).toFixed(2)}%，實際 ${t0.ret > 0 ? '漲' : '跌'} ${Math.abs(t0.ret).toFixed(2)}%：方向${t0.pred.hit ? '猜對' : '猜錯'}${t0.pred.inBand ? '，也在預測範圍內' : '，而且超出預測範圍（模型沒料到這麼大的變動）'}。`);
+  if (t0 && t0.pred && Math.abs(t0.ret) >= 2 && Math.sign(t0.ret) === Math.sign(t0.pred.ret) && Math.abs(t0.ret) > Math.abs(t0.pred.ret) * 1.5) L.push(`大漲大跌的日子，模型通常猜對方向、但<b>低估幅度</b>（回測：漲跌超過 2% 的 66 天，方向猜對 85%，猜的幅度平均只有實際的 4 成）（這天猜 ${t0.pred.ret > 0 ? '+' : ''}${t0.pred.ret.toFixed(1)}%，實際 ${t0.ret > 0 ? '+' : ''}${t0.ret.toFixed(1)}%）。原因是前一天大跌後的「空單回補、斷頭賣完」這種籌碼效應，模型沒有這項資料。`);
   if (swing && (swing.big || swing.reversal)) L.push(`${dLabel} 盤中震盪很大：最低到 ${Math.round(swing.low).toLocaleString()} 點（${swing.lowPct}%），最高 ${Math.round(swing.high).toLocaleString()} 點（${swing.highPct > 0 ? '+' : ''}${swing.highPct}%），一天上下差了 ${swing.range}%${swing.reversal ? '，而且收盤方向跟盤中最低／最高點相反（大反轉）' : ''}。${swing.settle ? '這天是台指期結算日，大戶調整期貨部位常讓盤中急殺急拉。' : ''}模型只預測「收盤」，盤中可能先跑出預測範圍外，不要因為盤中的大跌或大漲就慌張。`);
   if (settleStat.n >= 3) L.push(`累積紀錄：台指期結算日平均盤中震幅 ${settleStat.settle}%（${settleStat.n} 次），平常日 ${settleStat.other}%（${settleStat.nOther} 天）。${settleStat.settle > settleStat.other * 1.2 ? '結算日確實比較會震盪。' : '目前看起來結算日沒有特別比較會震盪。'}`);
   else L.push('過去兩年的收盤資料：台指期結算日的「收盤漲跌」沒有比平常大（平均 1.1% vs 1.3%），但盤中可能比較震盪。從現在起每天記錄盤中最高最低，累積幾次結算日後會自動比較。');
@@ -353,6 +354,10 @@ function buildReport(res) {
   if (tc.c && tc.c.all && tc.b.all && tc.c.all.n >= 40) L.push(`加權指數回測 ${tc.b.all.n} 天：不用情緒方向猜對 ${pc(tc.b.all.hit)}、平均誤差 ${tc.b.all.maePct.toFixed(2)}%；加入盤後閒聊情緒 ${pc(tc.c.all.hit)}、${tc.c.all.maePct.toFixed(2)}%${tc.a.all ? `；新聞＋PTT 標題＋盤後閒聊全加 ${pc(tc.a.all.hit)}、${tc.a.all.maePct.toFixed(2)}%` : ''}。差距 ${Math.abs(tc.c.all.hit - tc.b.all.hit) * tc.b.all.n < 8 ? '只有幾天，算在運氣範圍內' : '有一點'}。`);
   L.push(useS.length ? `每次更新都會重新回測，目前這些標的加入討論區情緒後誤差明顯比較小（小 1% 以上），所以自動使用：${useS.join('、')}。其他標的不使用。` : '每次更新都會重新回測，目前加入新聞／討論區情緒都沒有讓預測明顯更準（誤差要小 1% 以上才算），所以模型不使用。');
 
+  // 把每天的「學到什麼」存起來（經驗紀錄），之後回頭看得到
+  journal.notes = journal.notes || {};
+  journal.notes[date] = L.map(x => x.replace(/<[^>]+>/g, ''));
+  Object.keys(journal.notes).sort().slice(0, -120).forEach(d => { delete journal.notes[d]; });
   const history = rowsT.slice(-20).map(r => {
     const j = (journal.fc[r.date] || {})['^TWII'], c = crowd.chat[r.date];
     return [r.date, round(r.ret, 2), j ? j.ret : null, j ? j.hit : null, c ? c.score : null, c ? TD.topReasons(c.reasons, 2) : []];
