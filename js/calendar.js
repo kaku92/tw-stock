@@ -19,7 +19,9 @@
   function upcoming(from, days) {
     var to = iso(new Date(new Date(from + 'T00:00:00Z').getTime() + days * 864e5)), out = [];
     var y = +from.slice(0, 4), m = +from.slice(5, 7) - 1;
-    for (var k = 0; k < 3; k++) { var t = thirdWed(y + Math.floor((m + k) / 12), (m + k) % 12); out.push({ date: t, kind: 'settle', title: KIND.settle.name + '日', why: KIND.settle.why, approx: true }); }
+    var k; for (k = 0; k < 3; k++) { var t = thirdWed(y + Math.floor((m + k) / 12), (m + k) % 12); out.push({ date: t, kind: 'settle', title: KIND.settle.name + '日', why: KIND.settle.why, approx: true }); }
+    // 美股四巫日：3、6、9、12 月第三個星期五，期貨選擇權同時到期，台股隔週一反應
+    for (k = 0; k < 4; k++) { var mm = m + k, yy = y + Math.floor(mm / 12); mm %= 12; if (mm % 3 !== 2) continue; var w = thirdWed(yy, mm), fri = iso(new Date(new Date(w + 'T00:00:00Z').getTime() + 2 * 864e5)); out.push({ date: iso(new Date(new Date(fri + 'T00:00:00Z').getTime() + 3 * 864e5)), kind: 'witch', title: '美股四巫日後第一個交易日（美國 ' + fri.slice(5).replace('-', '/') + '）', why: '美股期貨、選擇權在同一天到期，美股常大幅震盪，台股隔週一跟著反應。' }); }
     FOMC.forEach(function (d) { out.push({ date: nextDay(d), kind: 'fomc', title: KIND.fomc.name + '（美國 ' + d.slice(5).replace('-', '/') + ' 公布）', why: KIND.fomc.why }); });
     MANUAL.forEach(function (e) { out.push(e); });
     return out.filter(function (e) { return e.date >= from && e.date <= to; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
