@@ -1,0 +1,34 @@
+name: 開盤前接力
+
+# 目的：讓「今天的預測」在 09:00 鎖定前一定算進昨晚美股。
+# update-data.yml 的開盤前排程常常整段漏跑（12/15、12/22），所以改成半夜先卡位，再自己等到時間才更新。
+on:
+  schedule:
+    - cron: '52 15-20 * * 0-4'   # 台灣週一～五 23:52（前一晚）～04:52，每小時一次，只要有一次跑起來就夠
+  workflow_dispatch:
+    inputs:
+      handoff:
+        description: '由 05:35 那一棒交接（剛更新過，直接等 08:20）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+# 同時只留一棒在等
+concurrency:
+  group: preopen
+  cancel-in-progress: false
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+      - name: 等到時間就啟動更新
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF: ${{ inputs.handoff || false }}
+        run: bash scripts/preopen.sh
