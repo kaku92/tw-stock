@@ -97,7 +97,7 @@
     $('fresh').innerHTML = '資料更新於 ' + updHM + '（' + ago + '）' + (old ? '。資料有點舊了，' + (location.protocol === 'file:' ? '請執行「更新資料.bat」。' : '可以到「怎麼更新」看怎麼手動更新。') : '');
     var st = f0.intraday ? '⏳ <b>現在是盤中，今天 ' + mdw(f0.intraday.date) + ' 還沒收盤。</b>橘色框是 ' + updHM.slice(6) + ' 抓到的價格（還會變）；紫色虛線框🔮是模型猜今天的收盤。'
       : f0.baseDate === todayTw ? '✔ <b>今天 ' + mdw(todayTw) + ' 已經收盤。</b>深色框是今天<b>確定的收盤價</b>；紫色虛線框🔮是模型猜<b>下一個交易日 ' + mdw(f0.targetDate) + '</b> 的收盤。'
-      : '🌙 <b>今天' + (f0.targetDate === todayTw ? '還沒開盤' : '休市') + '。</b>深色框是上一個交易日 ' + mdw(f0.baseDate) + ' <b>確定的收盤價</b>；紫色虛線框🔮是模型猜 ' + mdw(f0.targetDate) + ' 的收盤。';
+      : '🌙 <b>今天' + (f0.targetDate !== todayTw ? '休市' : E.twNow().getUTCHours() < 9 ? '還沒開盤' : '已開盤，但還沒抓到今天的股價') + '。</b>深色框是上一個交易日 ' + mdw(f0.baseDate) + ' <b>確定的收盤價</b>；紫色虛線框🔮是模型猜 ' + mdw(f0.targetDate) + ' 的收盤。';
     $('status').innerHTML = st;
     $('homeRows').innerHTML = SYMS.map(function (s) {
       return '<div class="row"><div class="nm">' + s[1].replace(/ (\w+)$/, '<small>$1</small>') + '</div>' + pairOf(s, true) + (checkOf(s[0]) || '') + '</div>';

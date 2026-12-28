@@ -120,8 +120,11 @@
     function usRet(s) { var a = lastBefore(s, lastTw); if (!a || !lastUs) return 0; var b = s.dates.indexOf(lastUs) >= 0 ? lastUs : lastBefore(s, lastUs, true); return ln(s.close[b], s.close[a]); }
     function usLvl(s) { var a = lastBefore(s, lastTw); if (!a || !lastUs) return 0; var b = s.close[lastUs] != null ? lastUs : lastBefore(s, lastUs, true); return s.close[b] - s.close[a]; }
     var lastRow = rows[rows.length - 1];
+    // 要預測的日子：下一個交易日；如果那天已經過去卻沒有收盤價（臨時休市），就再往後找
+    var target = intraday ? intraday.date : nextBizDay(lastTw), updTw = new Date(updUTC.getTime() + 8 * 3600e3).toISOString().slice(0, 10);
+    while (!intraday && target < updTw) target = nextBizDay(target);
     var next = {
-      base: tgt.close[lastTw], baseDate: lastTw, targetDate: intraday ? intraday.date : nextBizDay(lastTw),
+      base: tgt.close[lastTw], baseDate: lastTw, targetDate: target,
       hasUS: !!lastUs, usDate: lastUs, usPending: !lastUs,
       x: { sox: usRet(sox), ndx: usRet(ndx), vix: usLvl(vix), tnx: usLvl(tnx) * 100, lagRet: lastRow.ret, lagFlow: lastRow.flow, mom5: (function () { var s = 0; for (var k = 0; k < 5; k++) s += rows[rows.length - 1 - k].ret; return s; })() },
       intraday: intraday
@@ -151,7 +154,16 @@
     Object.keys(C).forEach(function (d) { var i = bisectLeft(cal, d); if (cal[i] === d) i++; var t = cal[i]; if (t && C[d] != null) out[t] = C[d]; });
     return out;
   }
-  function nextBizDay(d) { var x = new Date(d + 'T00:00:00Z'); do { x = new Date(x.getTime() + 864e5); } while (x.getUTCDay() === 0 || x.getUTCDay() === 6); return x.toISOString().slice(0, 10); }
+  // 台股平日休市日（只列週一～五）。來源：證交所「開休市日期」公告；每年 11 月左右公布隔年的，記得補上。
+  // 沒列到的（例如颱風假）也不會卡住：build() 發現目標日已經過去卻沒開盤，會自動往後找。
+  var TW_HOLIDAYS = ['2026-12-25',
+    '2027-01-01', '2027-02-02', '2027-02-03', '2027-02-04', '2027-02-05', '2027-02-08', '2027-02-09', '2027-02-10', '2027-03-01', '2027-04-05', '2027-04-06', '2027-04-30',
+    '2027-06-09', '2027-09-15', '2027-09-28', '2027-10-11', '2027-10-25', '2027-12-24', '2027-12-31'];
+  function nextBizDay(d) {
+    var x = new Date(d + 'T00:00:00Z'), s;
+    do { x = new Date(x.getTime() + 864e5); s = x.toISOString().slice(0, 10); } while (x.getUTCDay() === 0 || x.getUTCDay() === 6 || TW_HOLIDAYS.indexOf(s) >= 0);
+    return s;
+  }
 
   /* ---------- 預測模型 ---------- */
   var FEATS_B = ['sox', 'ndx', 'vix', 'tnx', 'lagRet', 'lagFlow', 'mom5', 'news', 'ptt', 'chat'];   // 美股已收盤
