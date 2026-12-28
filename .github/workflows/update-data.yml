@@ -30,6 +30,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # 半夜跑完要能啟動「開盤前接力」
   pages: write
   id-token: write
 
@@ -68,6 +69,15 @@ jobs:
           if git diff --cached --quiet; then echo "沒有新資料"; exit 0; fi
           git commit -m "自動更新資料 $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
           for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done
+      # 12/29 接力自己的排程整晚沒跑，但這個工作有跑到 → 半夜只要它跑過一次，就順便叫接力起來等
+      - name: 半夜順便啟動開盤前接力
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          hm=$(TZ=Asia/Taipei date +%H%M)
+          if [ "$hm" \> 2350 ] || [ "$hm" \< 0530 ]; then gh workflow run preopen.yml --ref main; else echo "現在 $hm，不是半夜，不用啟動"; fi
 
   deploy:
     needs: update
